@@ -1,0 +1,12 @@
+*.dll
+*.exe
+!cpc.exe
+*.exp
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.res
+*.log
+a.out
+gitPrimeShell.def
