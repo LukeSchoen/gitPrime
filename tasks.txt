@@ -1,0 +1,2 @@
+optimize performance for cases where
+there are lots of index/file removals
