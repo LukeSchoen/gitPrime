@@ -14,4 +14,12 @@ exit /b %errorlevel%
 
 :run
 "%~dp0gitPrime.exe" /unregister
-exit /b %errorlevel%
+set "GITPRIME_UNREGISTER_EXIT=%errorlevel%"
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; $programs = [Environment]::GetFolderPath('Programs'); $dir = Join-Path $programs 'gitPrime'; $linkPath = Join-Path $dir 'gitPrime Commit.lnk'; if (Test-Path -LiteralPath $linkPath) { Remove-Item -LiteralPath $linkPath -Force }; if ((Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $dir -Force }"
+if errorlevel 1 exit /b %errorlevel%
+
+if "%GITPRIME_UNREGISTER_EXIT%"=="0" (
+  echo Removed gitPrime Commit shortcut hotkey.
+)
+exit /b %GITPRIME_UNREGISTER_EXIT%
