@@ -1,2 +1,4 @@
-optimize performance for cases where
+1. optimize performance for cases where
 there are lots of index/file removals
+
+2. create a comprehensive repo bench
