@@ -6266,9 +6266,9 @@ static int log_header_hit_divider(LogWindowState* state, int x, int y) {
     x += state->horizontal_scroll;
     edges[0] = state->graph_width;
     edges[1] = state->graph_width + state->message_width;
-    edges[2] = state->graph_width + state->message_width + state->author_width;
-    edges[3] = state->graph_width + state->message_width + state->author_width + state->date_width;
-    edges[4] = state->graph_width + state->message_width + state->author_width + state->date_width + state->time_width;
+    edges[2] = state->graph_width + state->message_width + state->time_width;
+    edges[3] = state->graph_width + state->message_width + state->time_width + state->date_width;
+    edges[4] = state->graph_width + state->message_width + state->time_width + state->date_width + state->author_width;
     for (i = 0; i < 5; ++i) {
         if (abs(x - edges[i]) <= 4) {
             return i;
@@ -6609,9 +6609,9 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
         RECT header = { 0, 0, client.right, header_h };
         RECT graph_header = { content_left + 8, 0, content_left + state->graph_width - 8, header_h };
         RECT message_header = { content_left + state->graph_width + 8, 0, content_left + state->graph_width + state->message_width - 8, header_h };
-        RECT author_header = { content_left + state->graph_width + state->message_width + 8, 0, content_left + state->graph_width + state->message_width + state->author_width - 8, header_h };
-        RECT date_header = { content_left + state->graph_width + state->message_width + state->author_width + 8, 0, content_left + state->graph_width + state->message_width + state->author_width + state->date_width - 8, header_h };
-        RECT time_header = { content_left + state->graph_width + state->message_width + state->author_width + state->date_width + 8, 0, min(client.right - 8, content_left + total_width - 8), header_h };
+        RECT time_header = { content_left + state->graph_width + state->message_width + 8, 0, content_left + state->graph_width + state->message_width + state->time_width - 8, header_h };
+        RECT date_header = { content_left + state->graph_width + state->message_width + state->time_width + 8, 0, content_left + state->graph_width + state->message_width + state->time_width + state->date_width - 8, header_h };
+        RECT author_header = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, 0, min(client.right - 8, content_left + total_width - 8), header_h };
         FillRect(dc, &header, header_brush ? header_brush : (g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1)));
         SelectObject(dc, g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
         SetTextColor(dc, g_commit_header_text_color);
@@ -6720,9 +6720,9 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
 
             {
                 RECT message_rect = { content_left + state->graph_width + 8, rr.top, content_left + state->graph_width + state->message_width - 8, rr.bottom };
-                RECT author_rect = { content_left + state->graph_width + state->message_width + 8, rr.top, content_left + state->graph_width + state->message_width + state->author_width - 8, rr.bottom };
-                RECT date_rect = { content_left + state->graph_width + state->message_width + state->author_width + 8, rr.top, content_left + state->graph_width + state->message_width + state->author_width + state->date_width - 8, rr.bottom };
-                RECT time_rect = { content_left + state->graph_width + state->message_width + state->author_width + state->date_width + 8, rr.top, min(client.right - 8, content_left + total_width - 8), rr.bottom };
+                RECT time_rect = { content_left + state->graph_width + state->message_width + 8, rr.top, content_left + state->graph_width + state->message_width + state->time_width - 8, rr.bottom };
+                RECT date_rect = { content_left + state->graph_width + state->message_width + state->time_width + 8, rr.top, content_left + state->graph_width + state->message_width + state->time_width + state->date_width - 8, rr.bottom };
+                RECT author_rect = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, rr.top, min(client.right - 8, content_left + total_width - 8), rr.bottom };
                 SetTextColor(dc, g_commit_muted_text_color);
                 draw_log_ref_pills(state, dc, entry->refs, &message_rect);
                 SetTextColor(dc, g_commit_text_color);
@@ -6730,6 +6730,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
                 SelectObject(dc, g_ui_small_font ? g_ui_small_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+                SetTextColor(dc, blend_color(g_commit_tertiary_text_color, i == state->selected_index ? g_commit_row_selected_color : g_commit_panel_color, 60));
                 DrawTextW(dc, entry->author, -1, &author_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_tertiary_text_color);
                 DrawTextW(dc, entry->date, -1, &date_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -6924,9 +6925,9 @@ static LRESULT CALLBACK log_graph_view_proc(HWND hwnd, UINT message, WPARAM w_pa
                 state->resize_origin_x = GET_X_LPARAM(l_param);
                 if (divider == 0) state->resize_origin_width = state->graph_width;
                 else if (divider == 1) state->resize_origin_width = state->message_width;
-                else if (divider == 2) state->resize_origin_width = state->author_width;
+                else if (divider == 2) state->resize_origin_width = state->time_width;
                 else if (divider == 3) state->resize_origin_width = state->date_width;
-                else state->resize_origin_width = state->time_width;
+                else state->resize_origin_width = state->author_width;
                 SetCapture(hwnd);
                 return 0;
             }
@@ -6949,7 +6950,7 @@ static LRESULT CALLBACK log_graph_view_proc(HWND hwnd, UINT message, WPARAM w_pa
             if (state->resizing_column == 3 && width < 96) {
                 width = 96;
             }
-            if (state->resizing_column == 4 && width < 56) {
+            if (state->resizing_column == 2 && width < 56) {
                 width = 56;
             }
             if (state->resizing_column == 0) {
@@ -6957,11 +6958,11 @@ static LRESULT CALLBACK log_graph_view_proc(HWND hwnd, UINT message, WPARAM w_pa
             } else if (state->resizing_column == 1) {
                 state->message_width = width;
             } else if (state->resizing_column == 2) {
-                state->author_width = width;
+                state->time_width = width;
             } else if (state->resizing_column == 3) {
                 state->date_width = width;
             } else {
-                state->time_width = width;
+                state->author_width = width;
             }
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
