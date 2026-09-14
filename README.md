@@ -77,13 +77,13 @@ This builds:
 Register the shell menu:
 
 ```bat
-register.cmd
+Install.cmd
 ```
 
 Remove it:
 
 ```bat
-unregister.cmd
+Uninstall.cmd
 ```
 
 Check what Explorer will actually show:

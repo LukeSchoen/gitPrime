@@ -6,7 +6,7 @@ Use this loop for any shell-menu change:
 2. Inspect the current registration path and shell-extension code before changing anything.
 3. Make the code change.
 4. Rebuild with `build.cmd`.
-5. Re-register with `register.cmd` or clear state first with `unregister.cmd` then `register.cmd`.
+5. Re-register with `Install.cmd` or clear state first with `Uninstall.cmd` then `Install.cmd`.
 6. Dump the actual Explorer context menu with `dump_context_menu.cmd`.
 7. Only report success after the dump output proves the requested menu entries are present or absent as required.
 
@@ -14,9 +14,9 @@ Use this loop for any shell-menu change:
 
 After code changes are complete, always run this sequence so the latest build is active in Explorer and the user can immediately verify results:
 
-1. Unbind old registration with `unregister.cmd`.
+1. Unbind old registration with `Uninstall.cmd`.
 2. Rebuild with `build.cmd`.
-3. Rebind with `register.cmd`.
+3. Rebind with `Install.cmd`.
 4. Verify with `dump_context_menu.cmd` (include target path when needed).
 
 Do not stop after editing code. Do not report completion until the unbind/rebuild/rebind sequence has run and the dump output has been checked.
