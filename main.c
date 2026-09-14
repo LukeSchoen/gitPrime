@@ -509,49 +509,51 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
     return find_executable_path(L"TortoiseGitMerge.exe", L"TortoiseGit\\bin\\TortoiseGitMerge.exe", output, output_count);
 }
 
-/* Commit theme colors: keep this as one continuous block for easy copy/paste swapping. */
-static COLORREF g_commit_background_color = RGB(32, 24, 19);
-static COLORREF g_commit_panel_color = RGB(24, 18, 14);
-static COLORREF g_commit_filter_idle_color = RGB(35, 27, 22);
-static COLORREF g_commit_filter_idle_border_color = RGB(48, 37, 30);
-static COLORREF g_commit_text_color = RGB(226, 218, 206);
-static COLORREF g_commit_header_color = RGB(38, 29, 23);
-static COLORREF g_commit_group_border_color = RGB(120, 88, 58);
-static COLORREF g_commit_header_bg_color = RGB(46, 35, 27);
-static COLORREF g_commit_header_divider_color = RGB(92, 70, 48);
-static COLORREF g_commit_header_text_color = RGB(240, 232, 220);
-static COLORREF g_commit_checkbox_fill_color = RGB(18, 14, 11);
-static COLORREF g_commit_checkbox_border_color = RGB(110, 84, 58);
-static COLORREF g_commit_row_selected_color = RGB(68, 50, 36);
-static COLORREF g_commit_muted_text_color = RGB(160, 144, 126);
-static COLORREF g_commit_drag_box_color = RGB(210, 176, 122);
-static COLORREF g_commit_button_submit_disabled_color = RGB(78, 60, 44);
-static COLORREF g_commit_button_submit_pressed_color = RGB(170, 116, 58);
-static COLORREF g_commit_button_submit_normal_color = RGB(196, 132, 66);
-static COLORREF g_commit_button_toggle_disabled_color = RGB(64, 48, 36);
-static COLORREF g_commit_button_toggle_active_color = RGB(150, 102, 52);
-static COLORREF g_commit_button_toggle_normal_color = RGB(110, 76, 42);
-static COLORREF g_commit_button_project_off_color = RGB(102, 78, 58);
-static COLORREF g_commit_button_project_on_color = RGB(58, 42, 32);
-static COLORREF g_commit_button_project_on_border_color = RGB(236, 174, 88);
-static COLORREF g_commit_button_project_off_border_color = RGB(92, 70, 52);
-static COLORREF g_commit_button_default_disabled_color = RGB(58, 48, 40);
-static COLORREF g_commit_button_default_pressed_color = RGB(96, 74, 56);
-static COLORREF g_commit_button_default_normal_color = RGB(118, 92, 70);
-static COLORREF g_commit_button_text_disabled_color = RGB(150, 140, 130);
-static COLORREF g_commit_button_text_normal_color = RGB(244, 238, 230);
-static COLORREF g_commit_label_tone_color = RGB(204, 190, 170);
-static COLORREF g_commit_branch_accent_color = RGB(230, 184, 116);
-static COLORREF g_commit_counts_secondary_text_color = RGB(178, 164, 146);
-static COLORREF g_commit_size_preview_color = RGB(128, 112, 96);
-static COLORREF g_commit_size_preview_unit_color = RGB(96, 84, 72);
-static COLORREF g_type_add_color = RGB(104, 174, 104);
-static COLORREF g_type_del_color = RGB(176, 86, 86);
-static COLORREF g_type_edit_color = RGB(184, 158, 78);
-static COLORREF g_type_edit_soft_color = RGB(116, 96, 46);
-static COLORREF g_type_add_dim_color = RGB(82, 132, 82);
-static COLORREF g_lines_add_color = RGB(89, 232, 89);
-static COLORREF g_lines_del_color = RGB(204, 0, 0);
+/* Near-monochrome UI palette. Color is reserved for Git state and graph structure. */
+static COLORREF g_commit_background_color = RGB(16, 16, 16);
+static COLORREF g_commit_panel_color = RGB(20, 20, 20);
+static COLORREF g_commit_filter_idle_color = RGB(20, 20, 20);
+static COLORREF g_commit_filter_idle_border_color = RGB(36, 36, 36);
+static COLORREF g_commit_text_color = RGB(232, 232, 232);
+static COLORREF g_commit_header_color = RGB(25, 25, 25);
+static COLORREF g_commit_group_border_color = RGB(48, 48, 48);
+static COLORREF g_commit_header_bg_color = RGB(25, 25, 25);
+static COLORREF g_commit_header_divider_color = RGB(36, 36, 36);
+static COLORREF g_commit_header_text_color = RGB(232, 232, 232);
+static COLORREF g_commit_checkbox_fill_color = RGB(16, 16, 16);
+static COLORREF g_commit_checkbox_border_color = RGB(48, 48, 48);
+static COLORREF g_commit_row_selected_color = RGB(34, 34, 34);
+static COLORREF g_commit_muted_text_color = RGB(160, 160, 160);
+static COLORREF g_commit_tertiary_text_color = RGB(104, 104, 104);
+static COLORREF g_commit_graph_color = RGB(101, 122, 105);
+static COLORREF g_commit_drag_box_color = RGB(104, 104, 104);
+static COLORREF g_commit_button_submit_disabled_color = RGB(25, 25, 25);
+static COLORREF g_commit_button_submit_pressed_color = RGB(48, 48, 48);
+static COLORREF g_commit_button_submit_normal_color = RGB(52, 52, 52);
+static COLORREF g_commit_button_toggle_disabled_color = RGB(20, 20, 20);
+static COLORREF g_commit_button_toggle_active_color = RGB(34, 34, 34);
+static COLORREF g_commit_button_toggle_normal_color = RGB(25, 25, 25);
+static COLORREF g_commit_button_project_off_color = RGB(25, 25, 25);
+static COLORREF g_commit_button_project_on_color = RGB(34, 34, 34);
+static COLORREF g_commit_button_project_on_border_color = RGB(72, 72, 72);
+static COLORREF g_commit_button_project_off_border_color = RGB(48, 48, 48);
+static COLORREF g_commit_button_default_disabled_color = RGB(20, 20, 20);
+static COLORREF g_commit_button_default_pressed_color = RGB(34, 34, 34);
+static COLORREF g_commit_button_default_normal_color = RGB(25, 25, 25);
+static COLORREF g_commit_button_text_disabled_color = RGB(104, 104, 104);
+static COLORREF g_commit_button_text_normal_color = RGB(232, 232, 232);
+static COLORREF g_commit_label_tone_color = RGB(160, 160, 160);
+static COLORREF g_commit_branch_accent_color = RGB(240, 240, 240);
+static COLORREF g_commit_counts_secondary_text_color = RGB(160, 160, 160);
+static COLORREF g_commit_size_preview_color = RGB(160, 160, 160);
+static COLORREF g_commit_size_preview_unit_color = RGB(104, 104, 104);
+static COLORREF g_type_add_color = RGB(127, 169, 135);
+static COLORREF g_type_del_color = RGB(184, 121, 121);
+static COLORREF g_type_edit_color = RGB(177, 158, 104);
+static COLORREF g_type_edit_soft_color = RGB(120, 108, 76);
+static COLORREF g_type_add_dim_color = RGB(91, 121, 97);
+static COLORREF g_lines_add_color = RGB(127, 169, 135);
+static COLORREF g_lines_del_color = RGB(184, 121, 121);
 
 static HFONT g_ui_font;
 static HFONT g_ui_bold_font;
@@ -571,6 +573,7 @@ static void show_commit_list_context_menu(CommitWindowState* state, int x, int y
 static LRESULT CALLBACK log_graph_view_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
 static BOOL register_log_graph_view_class(void);
 static void load_log_commit_changes(LogWindowState* state, int index);
+static void layout_log_window(LogWindowState* state);
 static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd);
 static void load_log_entries(LogWindowState* state);
 static void show_log_context_menu(LogWindowState* state, int x, int y);
@@ -898,7 +901,8 @@ static void ensure_ui_font(void) {
         ReleaseDC(NULL, screen_dc);
     }
 
-    height = -MulDiv(16, dpi, 72);
+    /* 13pt is about 17px at 96 DPI: compact without sacrificing scanability. */
+    height = -MulDiv(13, dpi, 72);
     small_height = -MulDiv(12, dpi, 72);
     if (!g_ui_font) {
         g_ui_font = CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
@@ -906,7 +910,7 @@ static void ensure_ui_font(void) {
             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     }
     if (!g_ui_bold_font) {
-        g_ui_bold_font = CreateFontW(height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        g_ui_bold_font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     }
@@ -987,7 +991,7 @@ static void commit_changes_header_paint(HWND hwnd, ChangesHeaderState* state, HD
         }
         left += state->columns[i].width;
         if (i < state->column_count) {
-            RECT divider = { left - 1, rect.top + 4, left + 1, rect.bottom - 4 };
+            RECT divider = { left - 1, rect.top + 6, left, rect.bottom - 6 };
             FillRect(dc, &divider, border);
         }
     }
@@ -1538,6 +1542,9 @@ static BOOL commit_row_is_placeholder(const CommitListRow* row) {
     }
     return wcscmp(row->text[0], L"No changes.") == 0
         || wcscmp(row->text[0], L"No changes match the current search.") == 0
+        || wcscmp(row->text[0], L"No file changes.") == 0
+        || wcscmp(row->text[0], L"Loading changes...") == 0
+        || wcscmp(row->text[0], L"Unable to load commit changes.") == 0
         || wcscmp(row->text[0], L"Unable to load git status.") == 0;
 }
 
@@ -1635,7 +1642,7 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                         }
                     }
 
-                    SetTextColor(dc, g_commit_text_color);
+                    SetTextColor(dc, commit_row_is_placeholder(row) ? g_commit_tertiary_text_color : g_commit_text_color);
                     if (!row->is_folder_row) {
                         const wchar_t* file_name = row->text[0];
                         const wchar_t* slash = wcsrchr(file_name, L'/');
@@ -1728,10 +1735,10 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                     }
                 }
                 x += widths[c];
-                if (divider_brush && c < 4) {
-                    RECT divider = { x - 1, y + 1, x + 1, y + row_h - 1 };
-                    FillRect(dc, &divider, divider_brush);
-                }
+            }
+            if (divider_brush) {
+                RECT separator = { 0, y + row_h - 1, client.right, y + row_h };
+                FillRect(dc, &separator, divider_brush);
             }
         }
         y += row_h;
@@ -2474,16 +2481,9 @@ static LRESULT CALLBACK commit_group_box_proc(HWND hwnd, UINT message, WPARAM w_
 
         if (pen) {
             int top = max((text_size.cy / 2) + 1, 7);
-            int gap_left = text_left - 4;
-            int gap_right = text_left + text_size.cx + 4;
+            int gap_right = text_left + text_size.cx + 10;
             old_pen = SelectObject(dc, pen);
-            MoveToEx(dc, rc.left + 1, top, NULL);
-            LineTo(dc, gap_left, top);
             MoveToEx(dc, gap_right, top, NULL);
-            LineTo(dc, rc.right - 1, top);
-            MoveToEx(dc, rc.left, top, NULL);
-            LineTo(dc, rc.left, rc.bottom - 1);
-            LineTo(dc, rc.right - 1, rc.bottom - 1);
             LineTo(dc, rc.right - 1, top);
             if (old_pen) {
                 SelectObject(dc, old_pen);
@@ -6230,10 +6230,12 @@ static int log_sync_scrollbar(HWND hwnd, LogWindowState* state) {
 
 static COLORREF log_lane_color(int lane) {
     static COLORREF colors[] = {
-        RGB(89, 232, 89), RGB(196, 132, 66), RGB(90, 150, 210), RGB(184, 158, 78),
-        RGB(176, 86, 86), RGB(166, 128, 210), RGB(90, 178, 170), RGB(218, 170, 95)
+        RGB(101, 122, 105), RGB(94, 112, 99), RGB(108, 124, 110), RGB(89, 108, 94),
+        RGB(105, 119, 107), RGB(91, 105, 95), RGB(111, 126, 113), RGB(96, 115, 101)
     };
-    return colors[lane % (int)(sizeof(colors) / sizeof(colors[0]))];
+    return lane % (int)(sizeof(colors) / sizeof(colors[0])) == 0
+        ? g_commit_graph_color
+        : colors[lane % (int)(sizeof(colors) / sizeof(colors[0]))];
 }
 
 static void ensure_log_column_widths(LogWindowState* state) {
@@ -6337,6 +6339,19 @@ static BOOL log_ref_is_local_branch(const wchar_t* ref) {
         return TRUE;
     }
     return wcsncmp(normalized_ref, L"refs/heads/", 11) == 0;
+}
+
+static BOOL log_ref_is_remote_branch(const wchar_t* ref) {
+    const wchar_t* normalized_ref;
+
+    if (!ref || !ref[0]) {
+        return FALSE;
+    }
+    normalized_ref = ref;
+    while (*normalized_ref == L' ') {
+        ++normalized_ref;
+    }
+    return wcsncmp(normalized_ref, L"refs/remotes/", 13) == 0;
 }
 
 static BOOL log_ref_local_branch_name(const wchar_t* ref, wchar_t* branch, size_t branch_count) {
@@ -6495,6 +6510,8 @@ static void draw_log_ref_pills(LogWindowState* state, HDC dc, const wchar_t* ref
         HGDIOBJ old_pen;
         HGDIOBJ old_brush;
         COLORREF fill;
+        COLORREF text_color;
+        int pill_right;
         BOOL is_current_branch;
         if (!normalize_log_ref_label(token, label, ARRAYSIZE(label))) {
             token = wcstok_s(NULL, L",", &context);
@@ -6507,26 +6524,30 @@ static void draw_log_ref_pills(LogWindowState* state, HDC dc, const wchar_t* ref
         pill.top = rect->top + 3;
         pill.right = min(rect->right, pill.left + size.cx + 16);
         pill.bottom = rect->bottom - 3;
-        fill = is_current_branch ? RGB(255, 0, 0) : RGB(59, 255, 60);
-        brush = CreateSolidBrush(fill);
-        pen = CreatePen(PS_SOLID, 1, blend_color(fill, RGB(255, 255, 255), 70));
-        if (brush) {
-            FillRect(dc, &pill, brush);
-            DeleteObject(brush);
+        if (is_current_branch) {
+            fill = RGB(255, 0, 0);
+            text_color = RGB(255, 255, 255);
+        } else {
+            fill = RGB(59, 255, 60);
+            text_color = RGB(0, 0, 0);
         }
+        brush = CreateSolidBrush(fill);
+        pen = CreatePen(PS_SOLID, 1, blend_color(text_color, fill, 16));
         if (pen) {
             old_pen = SelectObject(dc, pen);
-            old_brush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-            Rectangle(dc, pill.left, pill.top, pill.right, pill.bottom);
+            old_brush = SelectObject(dc, brush ? brush : GetStockObject(NULL_BRUSH));
+            RoundRect(dc, pill.left, pill.top, pill.right, pill.bottom, 10, 10);
             if (old_brush) SelectObject(dc, old_brush);
             if (old_pen) SelectObject(dc, old_pen);
             DeleteObject(pen);
         }
+        if (brush) DeleteObject(brush);
+        pill_right = pill.right;
         InflateRect(&pill, -8, 0);
-        SetTextColor(dc, is_current_branch ? g_commit_button_text_normal_color : RGB(0, 0, 0));
+        SetTextColor(dc, text_color);
         DrawTextW(dc, label, -1, &pill, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
-        rect->left = pill.right + 14;
+        rect->left = pill_right + 6;
         token = wcstok_s(NULL, L",", &context);
     }
     if (old_font) {
@@ -6601,16 +6622,6 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
         DrawTextW(dc, L"Time", -1, &time_header, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (divider) {
             RECT line = { 0, header_h - 1, client.right, header_h };
-            RECT d0 = { content_left + state->graph_width - 1, 0, content_left + state->graph_width + 1, header_h };
-            RECT d1 = { content_left + state->graph_width + state->message_width - 1, 0, content_left + state->graph_width + state->message_width + 1, header_h };
-            RECT d2 = { content_left + state->graph_width + state->message_width + state->author_width - 1, 0, content_left + state->graph_width + state->message_width + state->author_width + 1, header_h };
-            RECT d3 = { content_left + state->graph_width + state->message_width + state->author_width + state->date_width - 1, 0, content_left + state->graph_width + state->message_width + state->author_width + state->date_width + 1, header_h };
-            RECT d4 = { content_left + total_width - 1, 0, content_left + total_width + 1, header_h };
-            FillRect(dc, &d0, divider);
-            FillRect(dc, &d1, divider);
-            FillRect(dc, &d2, divider);
-            FillRect(dc, &d3, divider);
-            FillRect(dc, &d4, divider);
             FillRect(dc, &line, divider);
         }
         SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
@@ -6629,7 +6640,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
             if (row_brush) {
                 DeleteObject(row_brush);
             }
-            SetTextColor(dc, RGB(255, 255, 255));
+            SetTextColor(dc, g_commit_text_color);
             SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
             DrawTextW(dc, L"Working Tree Changes", -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
@@ -6669,7 +6680,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 BOOL lane_active = ((entry->active_lanes & (1u << lane)) != 0 || lane == entry->graph_lane);
                 BOOL connects_from_previous = previous_visible_commit >= 0 && ((state->commits[previous_visible_commit].active_lanes & (1u << lane)) != 0);
                 BOOL connects_to_next = next_visible_commit >= 0 && ((state->commits[next_visible_commit].active_lanes & (1u << lane)) != 0);
-                HPEN pen = CreatePen(PS_SOLID, 3, log_lane_color(lane));
+                HPEN pen = CreatePen(PS_SOLID, 2, log_lane_color(lane));
                 HGDIOBJ old_pen = pen ? SelectObject(dc, pen) : NULL;
                 if (lane_active) {
                     if ((entry->merge_lanes & (1u << lane)) != 0) {
@@ -6697,9 +6708,13 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
             {
                 int x = content_left + 18 + entry->graph_lane * 18;
                 HBRUSH circle = CreateSolidBrush(log_lane_color(entry->graph_lane));
+                HPEN circle_pen = CreatePen(PS_SOLID, 1, log_lane_color(entry->graph_lane));
                 HGDIOBJ old_brush = circle ? SelectObject(dc, circle) : NULL;
-                Ellipse(dc, x - 6, rr.top + 9, x + 7, rr.top + 22);
+                HGDIOBJ old_circle_pen = circle_pen ? SelectObject(dc, circle_pen) : NULL;
+                Ellipse(dc, x - 4, rr.top + 11, x + 5, rr.top + 20);
+                if (old_circle_pen) SelectObject(dc, old_circle_pen);
                 if (old_brush) SelectObject(dc, old_brush);
+                if (circle_pen) DeleteObject(circle_pen);
                 if (circle) DeleteObject(circle);
             }
 
@@ -6711,11 +6726,12 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 SetTextColor(dc, g_commit_muted_text_color);
                 draw_log_ref_pills(state, dc, entry->refs, &message_rect);
                 SetTextColor(dc, g_commit_text_color);
-                SelectObject(dc, log_commit_is_current_branch_tip(state, entry) && g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
-                DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
+                DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
+                SelectObject(dc, g_ui_small_font ? g_ui_small_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
                 DrawTextW(dc, entry->author, -1, &author_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                SetTextColor(dc, g_commit_tertiary_text_color);
                 DrawTextW(dc, entry->date, -1, &date_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 DrawTextW(dc, entry->time, -1, &time_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
@@ -6754,6 +6770,7 @@ static void set_log_selected_index(LogWindowState* state, int index) {
         }
         load_log_commit_changes(state, index);
     }
+    layout_log_window(state);
     if (state->list) {
         InvalidateRect(state->list, NULL, FALSE);
     }
@@ -7587,13 +7604,14 @@ static void layout_log_window(LogWindowState* state) {
     RECT client;
     int width;
     int height;
-    int header_height = 28;
-    int button_width = 96;
+    int header_height = 26;
+    int button_width = 76;
     int gap = 8;
     int filter_width;
     int filter_x;
     int changes_height;
     int changes_header_height;
+    BOOL changes_empty;
 
     GetClientRect(state->hwnd, &client);
     width = client.right - client.left;
@@ -7604,10 +7622,13 @@ static void layout_log_window(LogWindowState* state) {
         state->changes_height = read_layout_int(GITPRIME_LOG_CHANGES_HEIGHT_VALUE, default_changes_height, 180, max_changes_height);
     }
     state->changes_height = clamp_log_changes_height_for_window(state->changes_height, height);
-    changes_height = state->changes_height;
+    changes_empty = state->changes_state
+        && state->changes_state->row_count == 1
+        && commit_row_is_placeholder(&state->changes_state->rows[0]);
+    changes_height = changes_empty ? 72 : state->changes_height;
     changes_header_height = state->changes_header ? (int)SendMessageW(state->changes_header, CHV_MSG_GET_HEIGHT, 0, 0) : 30;
 
-    filter_width = min(360, max(180, width / 3));
+    filter_width = min(300, max(170, width / 4));
     filter_x = width - button_width - filter_width - (gap * 3);
     MoveWindow(state->path_label, gap, gap, max(120, filter_x - (gap * 2)), header_height, TRUE);
     MoveWindow(state->filter_icon, filter_x, gap + 3, 24, header_height - 6, TRUE);
@@ -7615,9 +7636,12 @@ static void layout_log_window(LogWindowState* state) {
     MoveWindow(GetDlgItem(state->hwnd, IDC_LOG_REFRESH), width - button_width - gap, gap, button_width, header_height, TRUE);
     MoveWindow(state->list, gap, header_height + (gap * 2), width - (gap * 2), height - changes_height - header_height - (gap * 4), TRUE);
     MoveWindow(state->changes_group, gap, height - changes_height - gap, width - (gap * 2), changes_height, TRUE);
-    MoveWindow(state->changes_header, gap + 10, height - changes_height + 18, width - (gap * 2) - 20, changes_header_height, TRUE);
+    ShowWindow(state->changes_header, changes_empty ? SW_HIDE : SW_SHOWNA);
+    if (!changes_empty) {
+        MoveWindow(state->changes_header, gap + 10, height - changes_height + 18, width - (gap * 2) - 20, changes_header_height, TRUE);
+    }
     if (state->changes_state) {
-        int view_y = height - changes_height + 18 + changes_header_height;
+        int view_y = height - changes_height + (changes_empty ? 24 : 18 + changes_header_height);
         MoveWindow(state->changes_state->file_list, gap + 10, view_y, width - (gap * 2) - 20, height - gap - view_y - 10, TRUE);
         commit_changes_view_sync_scrollbar(state->changes_state->file_list, state->changes_state);
     }
@@ -7660,9 +7684,9 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
 
         state->path_label = CreateWindowExW(0, WC_STATICW, state->repo_path, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_PATH, g_instance, NULL);
         state->filter_icon = CreateWindowExW(0, WC_STATICW, L"\x2315", WS_CHILD | WS_VISIBLE | SS_CENTER | SS_CENTERIMAGE, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_FILTER_ICON, g_instance, NULL);
-        state->filters = CreateWindowExW(0, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_FILTERS, g_instance, NULL);
-        state->list = CreateWindowExW(0, L"gitPrimeLogGraphView", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_LIST, g_instance, state);
-        state->changes_group = CreateWindowExW(0, WC_BUTTONW, L"Changes", WS_CHILD | WS_VISIBLE | BS_GROUPBOX, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_GROUP, g_instance, NULL);
+        state->filters = CreateWindowExW(0, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_FILTERS, g_instance, NULL);
+        state->list = CreateWindowExW(0, L"gitPrimeLogGraphView", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_LIST, g_instance, state);
+        state->changes_group = CreateWindowExW(0, WC_STATICW, L"Changes", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_GROUP, g_instance, NULL);
         state->changes_header = CreateWindowExW(0, L"gitPrimeCommitChangesHeader", L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_HEADER, g_instance, NULL);
         state->changes_state = (CommitWindowState*)calloc(1, sizeof(CommitWindowState));
         if (state->changes_state) {
@@ -7671,7 +7695,7 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
             state->changes_state->read_only_history = TRUE;
             state->changes_state->selection_anchor = -1;
             state->changes_state->changes_header = state->changes_header;
-            state->changes_state->file_list = CreateWindowExW(0, L"gitPrimeCommitChangesView", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_VIEW, g_instance, state->changes_state);
+            state->changes_state->file_list = CreateWindowExW(0, L"gitPrimeCommitChangesView", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_VIEW, g_instance, state->changes_state);
         }
         CreateWindowExW(0, WC_BUTTONW, L"Refresh", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_REFRESH, g_instance, NULL);
 
@@ -7682,7 +7706,8 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
         SendMessageW(state->filter_icon, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
         SendMessageW(state->filters, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         SendMessageW(state->changes_group, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(GetDlgItem(hwnd, IDC_LOG_REFRESH), WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(GetDlgItem(hwnd, IDC_LOG_REFRESH), WM_SETFONT, (WPARAM)g_ui_font, TRUE);
+        g_commit_filter_edit_prev_proc = (WNDPROC)SetWindowLongPtrW(state->filters, GWLP_WNDPROC, (LONG_PTR)commit_filter_edit_proc);
         apply_dark_theme_to_control(state->filters, L"DarkMode_Explorer");
         apply_dark_theme_to_control(state->list, L"DarkMode_Explorer");
         if (state->changes_state) {
@@ -7830,6 +7855,9 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
                 return (LRESULT)(g_commit_filter_idle_brush ? g_commit_filter_idle_brush : g_commit_background_brush);
             }
             if (state && ctrl == state->filter_icon) {
+                SetTextColor(dc, g_commit_muted_text_color);
+            }
+            if (state && ctrl == state->path_label) {
                 SetTextColor(dc, g_commit_muted_text_color);
             }
             SetBkColor(dc, g_commit_background_color);
@@ -11764,10 +11792,10 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
             }
         }
         state->filter_icon = CreateWindowExW(0, WC_STATICW, L"\x2315", WS_CHILD | WS_VISIBLE | SS_CENTER | SS_CENTERIMAGE, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_FILTER_ICON, g_instance, NULL);
-        state->filters = CreateWindowExW(0, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_FILTERS, g_instance, NULL);
+        state->filters = CreateWindowExW(0, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_FILTERS, g_instance, NULL);
         g_commit_filter_edit_prev_proc = (WNDPROC)SetWindowLongPtrW(state->filters, GWLP_WNDPROC, (LONG_PTR)commit_filter_edit_proc);
         state->changes_header = CreateWindowExW(0, L"gitPrimeCommitChangesHeader", L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_CHANGES_HEADER, g_instance, NULL);
-        state->file_list = CreateWindowExW(0, L"gitPrimeCommitChangesView", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_STATUS, g_instance, state);
+        state->file_list = CreateWindowExW(0, L"gitPrimeCommitChangesView", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_STATUS, g_instance, state);
         CreateWindowExW(0, L"gitPrimeCommitToggleButton", L"Whole Project", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_SHOW_PROJECT_ON, g_instance, NULL);
         state->counts = CreateWindowExW(0, WC_STATICW, L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_COUNTS, g_instance, NULL);
         CreateWindowExW(0, WC_BUTTONW, L"Commit", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, (HMENU)IDC_COMMIT_SUBMIT, g_instance, NULL);
