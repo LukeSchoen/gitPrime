@@ -438,6 +438,7 @@ static HINSTANCE g_instance;
 static wchar_t GIT_EXE[MAX_PATH];
 static HBRUSH g_commit_background_brush;
 static HBRUSH g_commit_edit_brush;
+static HBRUSH g_night_input_focus_brush;
 static HBRUSH g_commit_filter_idle_brush;
 static HBITMAP g_menu_commit_bitmap;
 static HBITMAP g_menu_push_bitmap;
@@ -509,51 +510,80 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
     return find_executable_path(L"TortoiseGitMerge.exe", L"TortoiseGit\\bin\\TortoiseGitMerge.exe", output, output_count);
 }
 
-/* Near-monochrome UI palette. Color is reserved for Git state and graph structure. */
-static COLORREF g_commit_background_color = RGB(16, 16, 16);
-static COLORREF g_commit_panel_color = RGB(20, 20, 20);
-static COLORREF g_commit_filter_idle_color = RGB(20, 20, 20);
-static COLORREF g_commit_filter_idle_border_color = RGB(36, 36, 36);
-static COLORREF g_commit_text_color = RGB(232, 232, 232);
-static COLORREF g_commit_header_color = RGB(25, 25, 25);
-static COLORREF g_commit_group_border_color = RGB(48, 48, 48);
-static COLORREF g_commit_header_bg_color = RGB(25, 25, 25);
-static COLORREF g_commit_header_divider_color = RGB(36, 36, 36);
-static COLORREF g_commit_header_text_color = RGB(232, 232, 232);
-static COLORREF g_commit_checkbox_fill_color = RGB(16, 16, 16);
-static COLORREF g_commit_checkbox_border_color = RGB(48, 48, 48);
-static COLORREF g_commit_row_selected_color = RGB(34, 34, 34);
-static COLORREF g_commit_muted_text_color = RGB(160, 160, 160);
-static COLORREF g_commit_tertiary_text_color = RGB(104, 104, 104);
-static COLORREF g_commit_graph_color = RGB(101, 122, 105);
-static COLORREF g_commit_drag_box_color = RGB(104, 104, 104);
-static COLORREF g_commit_button_submit_disabled_color = RGB(25, 25, 25);
-static COLORREF g_commit_button_submit_pressed_color = RGB(48, 48, 48);
-static COLORREF g_commit_button_submit_normal_color = RGB(52, 52, 52);
-static COLORREF g_commit_button_toggle_disabled_color = RGB(20, 20, 20);
-static COLORREF g_commit_button_toggle_active_color = RGB(34, 34, 34);
-static COLORREF g_commit_button_toggle_normal_color = RGB(25, 25, 25);
-static COLORREF g_commit_button_project_off_color = RGB(25, 25, 25);
-static COLORREF g_commit_button_project_on_color = RGB(34, 34, 34);
-static COLORREF g_commit_button_project_on_border_color = RGB(72, 72, 72);
-static COLORREF g_commit_button_project_off_border_color = RGB(48, 48, 48);
-static COLORREF g_commit_button_default_disabled_color = RGB(20, 20, 20);
-static COLORREF g_commit_button_default_pressed_color = RGB(34, 34, 34);
-static COLORREF g_commit_button_default_normal_color = RGB(25, 25, 25);
-static COLORREF g_commit_button_text_disabled_color = RGB(104, 104, 104);
-static COLORREF g_commit_button_text_normal_color = RGB(232, 232, 232);
-static COLORREF g_commit_label_tone_color = RGB(160, 160, 160);
-static COLORREF g_commit_branch_accent_color = RGB(240, 240, 240);
-static COLORREF g_commit_counts_secondary_text_color = RGB(160, 160, 160);
-static COLORREF g_commit_size_preview_color = RGB(160, 160, 160);
-static COLORREF g_commit_size_preview_unit_color = RGB(104, 104, 104);
-static COLORREF g_type_add_color = RGB(127, 169, 135);
-static COLORREF g_type_del_color = RGB(184, 121, 121);
-static COLORREF g_type_edit_color = RGB(177, 158, 104);
-static COLORREF g_type_edit_soft_color = RGB(120, 108, 76);
-static COLORREF g_type_add_dim_color = RGB(91, 121, 97);
-static COLORREF g_lines_add_color = RGB(127, 169, 135);
-static COLORREF g_lines_del_color = RGB(184, 121, 121);
+/* Shared night-theme roles: surfaces stay close; brightness follows content priority. */
+#define NIGHT_WINDOW RGB(18, 18, 18)
+#define NIGHT_SURFACE RGB(22, 22, 22)
+#define NIGHT_RAISED RGB(26, 26, 26)
+#define NIGHT_HOVER RGB(32, 32, 32)
+#define NIGHT_SELECTED RGB(38, 38, 38)
+#define NIGHT_SEPARATOR RGB(29, 29, 29)
+#define NIGHT_BORDER RGB(36, 36, 36)
+#define NIGHT_PRIMARY RGB(176, 176, 176)
+#define NIGHT_TEXT RGB(140, 140, 140)
+#define NIGHT_HEADING RGB(148, 148, 148)
+#define NIGHT_SECONDARY RGB(94, 94, 94)
+#define NIGHT_DIM RGB(66, 66, 66)
+#define NIGHT_GRAPH RGB(65, 77, 68)
+#define NIGHT_BRANCH_FILL RGB(44, 31, 31)
+#define NIGHT_BRANCH_TEXT RGB(163, 125, 123)
+#define NIGHT_REF_FILL RGB(29, 39, 31)
+#define NIGHT_REF_TEXT RGB(114, 142, 119)
+#define NIGHT_ADD RGB(106, 139, 112)
+#define NIGHT_DELETE RGB(151, 108, 108)
+#define NIGHT_EDIT RGB(143, 130, 94)
+#define NIGHT_EDIT_DIM RGB(91, 84, 64)
+#define NIGHT_ADD_DIM RGB(74, 96, 79)
+
+static COLORREF g_commit_background_color = NIGHT_WINDOW;
+static COLORREF g_commit_panel_color = NIGHT_SURFACE;
+static COLORREF g_commit_filter_idle_color = NIGHT_SURFACE;
+static COLORREF g_commit_filter_idle_border_color = NIGHT_BORDER;
+static COLORREF g_commit_text_color = NIGHT_TEXT;
+static COLORREF g_commit_header_color = NIGHT_RAISED;
+static COLORREF g_commit_group_border_color = NIGHT_BORDER;
+static COLORREF g_commit_header_bg_color = NIGHT_RAISED;
+static COLORREF g_commit_header_divider_color = NIGHT_SEPARATOR;
+static COLORREF g_commit_header_text_color = NIGHT_HEADING;
+static COLORREF g_commit_checkbox_fill_color = NIGHT_SURFACE;
+static COLORREF g_commit_checkbox_border_color = NIGHT_BORDER;
+static COLORREF g_commit_row_selected_color = NIGHT_SELECTED;
+static COLORREF g_commit_muted_text_color = NIGHT_SECONDARY;
+static COLORREF g_commit_tertiary_text_color = NIGHT_DIM;
+static COLORREF g_commit_graph_color = NIGHT_GRAPH;
+static COLORREF g_commit_drag_box_color = NIGHT_SECONDARY;
+static COLORREF g_commit_button_submit_disabled_color = NIGHT_SURFACE;
+static COLORREF g_commit_button_submit_pressed_color = NIGHT_SELECTED;
+static COLORREF g_commit_button_submit_normal_color = NIGHT_RAISED;
+static COLORREF g_commit_button_toggle_disabled_color = NIGHT_SURFACE;
+static COLORREF g_commit_button_toggle_active_color = NIGHT_SELECTED;
+static COLORREF g_commit_button_toggle_normal_color = NIGHT_RAISED;
+static COLORREF g_commit_button_project_off_color = NIGHT_RAISED;
+static COLORREF g_commit_button_project_on_color = NIGHT_SELECTED;
+static COLORREF g_commit_button_project_on_border_color = NIGHT_BORDER;
+static COLORREF g_commit_button_project_off_border_color = NIGHT_BORDER;
+static COLORREF g_commit_button_default_disabled_color = NIGHT_SURFACE;
+static COLORREF g_commit_button_default_pressed_color = NIGHT_SELECTED;
+static COLORREF g_commit_button_default_normal_color = NIGHT_RAISED;
+static COLORREF g_commit_button_text_disabled_color = NIGHT_DIM;
+static COLORREF g_commit_button_text_normal_color = NIGHT_SECONDARY;
+static COLORREF g_commit_label_tone_color = NIGHT_HEADING;
+static COLORREF g_commit_branch_accent_color = NIGHT_BRANCH_TEXT;
+static COLORREF g_commit_counts_secondary_text_color = NIGHT_SECONDARY;
+static COLORREF g_commit_size_preview_color = NIGHT_SECONDARY;
+static COLORREF g_commit_size_preview_unit_color = NIGHT_DIM;
+static COLORREF g_type_add_color = NIGHT_ADD;
+static COLORREF g_type_del_color = NIGHT_DELETE;
+static COLORREF g_type_edit_color = NIGHT_EDIT;
+static COLORREF g_type_edit_soft_color = NIGHT_EDIT_DIM;
+static COLORREF g_type_add_dim_color = NIGHT_ADD_DIM;
+static COLORREF g_lines_add_color = NIGHT_ADD;
+static COLORREF g_lines_del_color = NIGHT_DELETE;
+
+static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
+static const COLORREF g_log_lane_colors[] = {
+    NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
+    RGB(68, 76, 69), RGB(59, 68, 62), RGB(72, 81, 73), RGB(62, 74, 66)
+};
 
 static HFONT g_ui_font;
 static HFONT g_ui_bold_font;
@@ -921,8 +951,62 @@ static void ensure_ui_font(void) {
     }
 }
 
+static void draw_commit_filter_edit_border(HWND hwnd);
+
+/* Shared interaction treatment for native buttons, toggles and text inputs. */
+static LRESULT CALLBACK night_control_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param, UINT_PTR subclass_id, DWORD_PTR is_button) {
+    LRESULT result;
+    if (message == WM_MOUSEMOVE && is_button && !GetPropW(hwnd, L"gitPrimeNightHover")) {
+        TRACKMOUSEEVENT tracking;
+        ZeroMemory(&tracking, sizeof(tracking));
+        tracking.cbSize = sizeof(tracking);
+        tracking.dwFlags = TME_LEAVE;
+        tracking.hwndTrack = hwnd;
+        _TrackMouseEvent(&tracking);
+        SetPropW(hwnd, L"gitPrimeNightHover", (HANDLE)1);
+        InvalidateRect(hwnd, NULL, FALSE);
+    } else if (message == WM_MOUSELEAVE || message == WM_ENABLE) {
+        RemovePropW(hwnd, L"gitPrimeNightHover");
+        InvalidateRect(hwnd, NULL, FALSE);
+    } else if (message == WM_NCDESTROY) {
+        RemovePropW(hwnd, L"gitPrimeNightHover");
+        RemoveWindowSubclass(hwnd, night_control_proc, subclass_id);
+    }
+    result = DefSubclassProc(hwnd, message, w_param, l_param);
+    if (!is_button && (message == WM_PAINT || message == WM_NCPAINT)) {
+        draw_commit_filter_edit_border(hwnd);
+    }
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS) {
+        InvalidateRect(hwnd, NULL, TRUE);
+    }
+    return result;
+}
+
+static COLORREF night_button_surface(HWND hwnd, COLORREF idle, BOOL disabled) {
+    if (disabled) return NIGHT_SURFACE;
+    if (GetFocus() == hwnd) return NIGHT_SELECTED;
+    if (GetPropW(hwnd, L"gitPrimeNightHover")) return NIGHT_HOVER;
+    return idle;
+}
+
 static BOOL CALLBACK apply_ui_font_to_child(HWND hwnd, LPARAM l_param) {
     HFONT font = (HFONT)l_param;
+    wchar_t class_name[64];
+    BOOL is_button;
+    if (!g_night_input_focus_brush) g_night_input_focus_brush = CreateSolidBrush(NIGHT_HOVER);
+    GetClassNameW(hwnd, class_name, ARRAYSIZE(class_name));
+    is_button = (_wcsicmp(class_name, WC_BUTTONW) == 0 &&
+        (GetWindowLongPtrW(hwnd, GWL_STYLE) & BS_TYPEMASK) == BS_OWNERDRAW)
+        || _wcsicmp(class_name, L"gitPrimeCommitToggleButton") == 0;
+    if (is_button || _wcsicmp(class_name, WC_EDITW) == 0) {
+        SetWindowSubclass(hwnd, night_control_proc, 1, (DWORD_PTR)is_button);
+        if (!is_button) {
+            /* Input surfaces define their bounds without native bright edges. */
+            SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_BORDER);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~(WS_EX_STATICEDGE | WS_EX_CLIENTEDGE));
+            SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
     SendMessageW(hwnd, WM_SETFONT, (WPARAM)font, TRUE);
     return TRUE;
 }
@@ -974,7 +1058,7 @@ static void commit_changes_header_paint(HWND hwnd, ChangesHeaderState* state, HD
     FillRect(dc, &rect, bg);
     DeleteObject(bg);
 
-    SelectObject(dc, g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+    SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, g_commit_header_text_color);
     for (i = 0; state && i < state->column_count; ++i) {
@@ -1642,7 +1726,7 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                         }
                     }
 
-                    SetTextColor(dc, commit_row_is_placeholder(row) ? g_commit_tertiary_text_color : g_commit_text_color);
+                    SetTextColor(dc, commit_row_is_placeholder(row) ? g_commit_tertiary_text_color : g_commit_primary_text_color);
                     if (!row->is_folder_row) {
                         const wchar_t* file_name = row->text[0];
                         const wchar_t* slash = wcsrchr(file_name, L'/');
@@ -1666,7 +1750,7 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             stem_chars = (int)wcslen(file_name);
                         }
 
-                        SelectObject(dc, g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+                        SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                         if (stem_chars > 0) {
                             GetTextExtentPoint32W(dc, file_name, stem_chars, &size);
                             stem_px = size.cx;
@@ -1710,7 +1794,7 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             SetTextColor(dc, c == 3 ? g_lines_add_color : (c == 4 ? g_lines_del_color : g_commit_text_color));
                         }
                     }
-                    SelectObject(dc, (c == 3 || c == 4) && g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+                    SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                     if ((c == 3 || c == 4) && is_size_preview_text(row->text[c])) {
                         wchar_t number_part[16];
                         wchar_t unit_part[8];
@@ -2193,10 +2277,11 @@ static void draw_dark_button(const DRAWITEMSTRUCT* dis) {
         bg = disabled ? g_commit_button_default_disabled_color : (pressed ? g_commit_button_default_pressed_color : g_commit_button_default_normal_color);
     }
     text_color = disabled ? g_commit_button_text_disabled_color : g_commit_button_text_normal_color;
+    bg = night_button_surface(dis->hwndItem, bg, disabled);
     brush = CreateSolidBrush(bg);
     FillRect(dis->hDC, &dis->rcItem, brush);
     DeleteObject(brush);
-    border_pen = CreatePen(PS_SOLID, 1, g_commit_group_border_color);
+    border_pen = CreatePen(PS_SOLID, 1, disabled ? bg : g_commit_group_border_color);
     if (border_pen) {
         old_pen = SelectObject(dis->hDC, border_pen);
         old_brush = SelectObject(dis->hDC, GetStockObject(HOLLOW_BRUSH));
@@ -2219,11 +2304,6 @@ static void draw_dark_button(const DRAWITEMSTRUCT* dis) {
     }
     DrawTextW(dis->hDC, text, -1, &text_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    if ((dis->itemState & ODS_FOCUS) != 0) {
-        RECT focus = dis->rcItem;
-        InflateRect(&focus, -3, -3);
-        DrawFocusRect(dis->hDC, &focus);
-    }
 }
 
 static void draw_whole_project_button(const DRAWITEMSTRUCT* dis) {
@@ -2254,6 +2334,8 @@ static void draw_whole_project_button(const DRAWITEMSTRUCT* dis) {
         border_color = g_commit_group_border_color;
     }
 
+    bg_color = night_button_surface(dis->hwndItem, bg_color, disabled);
+    if (disabled) border_color = bg_color;
     rc = dis->rcItem;
     FillRect(dis->hDC, &rc, g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1));
     InflateRect(&rc, -1, -1);
@@ -2313,6 +2395,8 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
         border_color = g_commit_group_border_color;
     }
 
+    bg_color = night_button_surface(hwnd, bg_color, disabled);
+    if (disabled) border_color = bg_color;
     FillRect(dc, &rc, g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1));
     InflateRect(&rc, -1, -1);
 
@@ -2467,7 +2551,7 @@ static LRESULT CALLBACK commit_group_box_proc(HWND hwnd, UINT message, WPARAM w_
 
         caption[0] = L'\0';
         GetWindowTextW(hwnd, caption, ARRAYSIZE(caption));
-        old_font = SelectObject(dc, g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+        old_font = SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, g_commit_label_tone_color);
         if (caption[0]) {
@@ -2528,9 +2612,7 @@ static void draw_commit_filter_edit_border(HWND hwnd) {
     }
     GetWindowRect(hwnd, &rc);
     OffsetRect(&rc, -rc.left, -rc.top);
-    border_color = (GetWindowTextLengthW(hwnd) == 0 && GetFocus() != hwnd)
-        ? g_commit_filter_idle_border_color
-        : g_commit_group_border_color;
+    border_color = !IsWindowEnabled(hwnd) ? g_commit_panel_color : g_commit_filter_idle_border_color;
     pen = CreatePen(PS_SOLID, 1, border_color);
     if (pen) {
         old_pen = SelectObject(dc, pen);
@@ -6229,13 +6311,9 @@ static int log_sync_scrollbar(HWND hwnd, LogWindowState* state) {
 }
 
 static COLORREF log_lane_color(int lane) {
-    static COLORREF colors[] = {
-        RGB(101, 122, 105), RGB(94, 112, 99), RGB(108, 124, 110), RGB(89, 108, 94),
-        RGB(105, 119, 107), RGB(91, 105, 95), RGB(111, 126, 113), RGB(96, 115, 101)
-    };
-    return lane % (int)(sizeof(colors) / sizeof(colors[0])) == 0
+    return lane % (int)(sizeof(g_log_lane_colors) / sizeof(g_log_lane_colors[0])) == 0
         ? g_commit_graph_color
-        : colors[lane % (int)(sizeof(colors) / sizeof(colors[0]))];
+        : g_log_lane_colors[lane % (int)(sizeof(g_log_lane_colors) / sizeof(g_log_lane_colors[0]))];
 }
 
 static void ensure_log_column_widths(LogWindowState* state) {
@@ -6525,14 +6603,14 @@ static void draw_log_ref_pills(LogWindowState* state, HDC dc, const wchar_t* ref
         pill.right = min(rect->right, pill.left + size.cx + 16);
         pill.bottom = rect->bottom - 3;
         if (is_current_branch) {
-            fill = RGB(255, 0, 0);
-            text_color = RGB(255, 255, 255);
+            fill = NIGHT_BRANCH_FILL;
+            text_color = NIGHT_BRANCH_TEXT;
         } else {
-            fill = RGB(59, 255, 60);
-            text_color = RGB(0, 0, 0);
+            fill = NIGHT_REF_FILL;
+            text_color = NIGHT_REF_TEXT;
         }
         brush = CreateSolidBrush(fill);
-        pen = CreatePen(PS_SOLID, 1, blend_color(text_color, fill, 16));
+        pen = CreatePen(PS_SOLID, 1, blend_color(text_color, fill, 6));
         if (pen) {
             old_pen = SelectObject(dc, pen);
             old_brush = SelectObject(dc, brush ? brush : GetStockObject(NULL_BRUSH));
@@ -6613,7 +6691,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
         RECT date_header = { content_left + state->graph_width + state->message_width + state->time_width + 8, 0, content_left + state->graph_width + state->message_width + state->time_width + state->date_width - 8, header_h };
         RECT author_header = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, 0, min(client.right - 8, content_left + total_width - 8), header_h };
         FillRect(dc, &header, header_brush ? header_brush : (g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1)));
-        SelectObject(dc, g_ui_bold_font ? g_ui_bold_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
+        SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
         SetTextColor(dc, g_commit_header_text_color);
         DrawTextW(dc, L"Graph", -1, &graph_header, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         DrawTextW(dc, L"Message", -1, &message_header, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -6725,7 +6803,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 RECT author_rect = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, rr.top, min(client.right - 8, content_left + total_width - 8), rr.bottom };
                 SetTextColor(dc, g_commit_muted_text_color);
                 draw_log_ref_pills(state, dc, entry->refs, &message_rect);
-                SetTextColor(dc, g_commit_text_color);
+                SetTextColor(dc, g_commit_primary_text_color);
                 SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                 DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
@@ -7703,10 +7781,10 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
         SendMessageW(state->changes_header, CHV_MSG_SET_COLUMNS, CHV_MAX_COLUMNS, (LPARAM)columns);
 
         apply_ui_font(hwnd);
-        SendMessageW(state->path_label, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(state->filter_icon, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(state->path_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
+        SendMessageW(state->filter_icon, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         SendMessageW(state->filters, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-        SendMessageW(state->changes_group, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(state->changes_group, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         SendMessageW(GetDlgItem(hwnd, IDC_LOG_REFRESH), WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         g_commit_filter_edit_prev_proc = (WNDPROC)SetWindowLongPtrW(state->filters, GWLP_WNDPROC, (LONG_PTR)commit_filter_edit_proc);
         apply_dark_theme_to_control(state->filters, L"DarkMode_Explorer");
@@ -7851,6 +7929,10 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
             HDC dc = (HDC)w_param;
             HWND ctrl = (HWND)l_param;
             SetTextColor(dc, g_commit_text_color);
+            if (message == WM_CTLCOLOREDIT && GetFocus() == (HWND)l_param && g_night_input_focus_brush) {
+                SetBkColor(dc, NIGHT_HOVER);
+                return (LRESULT)g_night_input_focus_brush;
+            }
             if (message == WM_CTLCOLOREDIT || (state && ctrl == state->filters)) {
                 SetBkColor(dc, g_commit_filter_idle_color);
                 return (LRESULT)(g_commit_filter_idle_brush ? g_commit_filter_idle_brush : g_commit_background_brush);
@@ -8176,6 +8258,10 @@ static LRESULT CALLBACK clone_window_proc(HWND hwnd, UINT message, WPARAM w_para
         {
             HDC dc = (HDC)w_param;
             SetTextColor(dc, g_commit_text_color);
+            if (message == WM_CTLCOLOREDIT && GetFocus() == (HWND)l_param && g_night_input_focus_brush) {
+                SetBkColor(dc, NIGHT_HOVER);
+                return (LRESULT)g_night_input_focus_brush;
+            }
             if (message == WM_CTLCOLOREDIT) {
                 SetBkColor(dc, g_commit_panel_color);
                 return (LRESULT)(g_commit_edit_brush ? g_commit_edit_brush : g_commit_background_brush);
@@ -11816,15 +11902,15 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
         }
 
         ensure_ui_font();
-        SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_BRANCH_LABEL), WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_BRANCH_LABEL), WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         SendMessageW(state->branch_value, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(state->branch_edit, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(state->edit, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(state->message_group, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
-        SendMessageW(state->changes_group, WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(state->branch_edit, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
+        SendMessageW(state->edit, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
+        SendMessageW(state->message_group, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
+        SendMessageW(state->changes_group, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         SendMessageW(state->filters, WM_SETFONT, (WPARAM)(g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         SendMessageW(state->filter_icon, WM_SETFONT, (WPARAM)(g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
-        SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_SUBMIT), WM_SETFONT, (WPARAM)(g_ui_bold_font ? g_ui_bold_font : g_ui_font), TRUE);
+        SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_SUBMIT), WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_SHOW_PROJECT_ON), BM_SETCHECK, BST_CHECKED, 0);
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_NEW_BRANCH_ON), BM_SETCHECK, BST_UNCHECKED, 0);
@@ -11865,7 +11951,7 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
         int ctrl_id = ctrl ? GetDlgCtrlID(ctrl) : 0;
         COLORREF label_tone = g_commit_label_tone_color;
         COLORREF accent_coffee_tone = g_commit_branch_accent_color;
-        SetTextColor(dc, g_commit_text_color);
+        SetTextColor(dc, ctrl_id == IDC_COMMIT_MESSAGE ? g_commit_primary_text_color : g_commit_text_color);
         if (ctrl_id == IDC_COMMIT_BRANCH_LABEL || ctrl_id == IDC_COMMIT_BRANCH_VALUE || ctrl_id == IDC_COMMIT_MESSAGE_GROUP || ctrl_id == IDC_COMMIT_CHANGES_GROUP) {
             SetTextColor(dc, label_tone);
         }
@@ -11877,6 +11963,11 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
             if (filters && GetFocus() != filters) {
                 SetTextColor(dc, blend_color(g_commit_text_color, g_commit_background_color, 20));
             }
+        }
+        if (!IsWindowEnabled(ctrl)) SetTextColor(dc, g_commit_button_text_disabled_color);
+        if (message == WM_CTLCOLOREDIT && GetFocus() == ctrl && g_night_input_focus_brush) {
+            SetBkColor(dc, NIGHT_HOVER);
+            return (LRESULT)g_night_input_focus_brush;
         }
         if (message == WM_CTLCOLOREDIT) {
             if (ctrl_id == IDC_COMMIT_FILTERS && GetWindowTextLengthW(ctrl) == 0 && GetFocus() != ctrl) {

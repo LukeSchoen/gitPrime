@@ -96,6 +96,12 @@ typedef struct tagLVCOLUMNW {
 #define LVCF_SUBITEM 0x0008
 #define LVCFMT_LEFT 0x0000
 
+typedef LRESULT (CALLBACK *SUBCLASSPROC)(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+BOOL WINAPI SetWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data);
+BOOL WINAPI RemoveWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id);
+LRESULT WINAPI DefSubclassProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
+BOOL WINAPI _TrackMouseEvent(LPTRACKMOUSEEVENT tracking);
+
 BOOL WINAPI InitCommonControlsEx(const INITCOMMONCONTROLSEX* lpInitCtrls);
 HIMAGELIST WINAPI ImageList_Create(int cx, int cy, UINT flags, int cInitial, int cGrow);
 int WINAPI ImageList_AddMasked(HIMAGELIST himl, HBITMAP hbmImage, COLORREF crMask);
