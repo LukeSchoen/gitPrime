@@ -579,6 +579,17 @@ static COLORREF g_type_add_dim_color = NIGHT_ADD_DIM;
 static COLORREF g_lines_add_color = NIGHT_ADD;
 static COLORREF g_lines_del_color = NIGHT_DELETE;
 
+/* The changes grid is the commit window's primary decision surface. */
+static COLORREF g_changes_header_text_color = RGB(205, 205, 205);
+static COLORREF g_changes_path_text_color = RGB(224, 224, 224);
+static COLORREF g_changes_detail_text_color = RGB(185, 185, 185);
+static COLORREF g_changes_add_color = RGB(125, 211, 142);
+static COLORREF g_changes_delete_color = RGB(239, 137, 137);
+static COLORREF g_changes_edit_color = RGB(235, 205, 112);
+static COLORREF g_changes_edit_soft_color = RGB(202, 181, 109);
+static COLORREF g_changes_size_text_color = RGB(198, 198, 198);
+static COLORREF g_changes_size_unit_color = RGB(156, 156, 156);
+
 static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
 static const COLORREF g_log_lane_colors[] = {
     NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
@@ -1060,7 +1071,7 @@ static void commit_changes_header_paint(HWND hwnd, ChangesHeaderState* state, HD
 
     SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, g_commit_header_text_color);
+    SetTextColor(dc, g_changes_header_text_color);
     for (i = 0; state && i < state->column_count; ++i) {
         RECT text_rect;
         text_rect.left = left + 8;
@@ -1493,7 +1504,7 @@ static void draw_commit_checkbox(HDC dc, const RECT* box, BOOL checked) {
     }
 
     if (checked) {
-        glyph_pen = CreatePen(PS_SOLID, 3, g_lines_add_color);
+        glyph_pen = CreatePen(PS_SOLID, 3, g_changes_add_color);
         old_pen = SelectObject(dc, glyph_pen);
         MoveToEx(dc, inner.left, inner.top + ((inner.bottom - inner.top) * 3 / 5), NULL);
         LineTo(dc, inner.left + ((inner.right - inner.left) / 3), inner.bottom);
@@ -1726,7 +1737,7 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                         }
                     }
 
-                    SetTextColor(dc, commit_row_is_placeholder(row) ? g_commit_tertiary_text_color : g_commit_primary_text_color);
+                    SetTextColor(dc, commit_row_is_placeholder(row) ? g_commit_tertiary_text_color : g_changes_path_text_color);
                     if (!row->is_folder_row) {
                         const wchar_t* file_name = row->text[0];
                         const wchar_t* slash = wcsrchr(file_name, L'/');
@@ -1761,11 +1772,11 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             RECT ext_rect = tr;
                             ext_rect.left += stem_px;
                             SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
-                            SetTextColor(dc, g_commit_muted_text_color);
+                            SetTextColor(dc, g_changes_detail_text_color);
                             DrawTextW(dc, dot, -1, &ext_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                         }
                     } else {
-                        SetTextColor(dc, g_commit_muted_text_color);
+                        SetTextColor(dc, g_changes_detail_text_color);
                         SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                         DrawTextW(dc, row->text[c], -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                     }
@@ -1773,25 +1784,25 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                     RECT tr = { x + 8, y, x + widths[c] - 6, y + row_h - 1 };
                     if (c == 2) {
                         if (wcscmp(row->text[c], L"ADD") == 0) {
-                            SetTextColor(dc, g_lines_add_color);
+                            SetTextColor(dc, g_changes_add_color);
                         } else if (_wcsicmp(row->text[c], L"DEL") == 0) {
-                            SetTextColor(dc, g_lines_del_color);
+                            SetTextColor(dc, g_changes_delete_color);
                         } else if (_wcsicmp(row->text[c], L"rem") == 0) {
-                            SetTextColor(dc, g_type_del_color);
+                            SetTextColor(dc, g_changes_delete_color);
                         } else if (wcscmp(row->text[c], L"EDIT") == 0) {
-                            SetTextColor(dc, g_type_edit_color);
+                            SetTextColor(dc, g_changes_edit_color);
                         } else if (wcscmp(row->text[c], L"edit") == 0) {
-                            SetTextColor(dc, g_type_edit_soft_color);
+                            SetTextColor(dc, g_changes_edit_soft_color);
                         } else {
-                            SetTextColor(dc, g_commit_text_color);
+                            SetTextColor(dc, g_changes_detail_text_color);
                         }
                     } else {
                         if ((c == 3 || c == 4)
                             && wcscmp(row->text[2], L"EDIT") == 0
                             && row->text[c][0] != L'\0') {
-                            SetTextColor(dc, g_type_edit_color);
+                            SetTextColor(dc, g_changes_edit_color);
                         } else {
-                            SetTextColor(dc, c == 3 ? g_lines_add_color : (c == 4 ? g_lines_del_color : g_commit_text_color));
+                            SetTextColor(dc, c == 3 ? g_changes_add_color : (c == 4 ? g_changes_delete_color : g_changes_detail_text_color));
                         }
                     }
                     SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
@@ -1807,9 +1818,9 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             GetTextExtentPoint32W(dc, unit_part, (int)wcslen(unit_part), &unit_size);
                             number_rect.right = tr.right - unit_size.cx - 2;
                             unit_rect.left = tr.right - unit_size.cx;
-                            SetTextColor(dc, g_commit_size_preview_color);
+                            SetTextColor(dc, g_changes_size_text_color);
                             DrawTextW(dc, number_part, -1, &number_rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                            SetTextColor(dc, g_commit_size_preview_unit_color);
+                            SetTextColor(dc, g_changes_size_unit_color);
                             DrawTextW(dc, unit_part, -1, &unit_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                         } else {
                             DrawTextW(dc, row->text[c], -1, &tr, (c >= 3 ? DT_RIGHT : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -11917,6 +11928,7 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_AMEND_ON), BM_SETCHECK, BST_UNCHECKED, 0);
         ShowWindow(state->branch_edit, SW_HIDE);
         apply_ui_font(hwnd);
+        apply_dark_theme_to_control(state->file_list, L"DarkMode_Explorer");
         apply_default_commit_message(state);
         layout_commit_window(state);
         append_commit_timing_log(L"commit window create: before branch refresh");
