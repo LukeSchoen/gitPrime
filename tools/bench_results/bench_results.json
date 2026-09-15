@@ -1,0 +1,92 @@
+﻿[
+    {
+        "Scenario":  "worktree-removals-small",
+        "Rows":  75,
+        "RowsMatch":  true,
+        "BaselineMs":  7036,
+        "CandidateMs":  1009,
+        "BaselineProcesses":  151,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "staged-removals-small",
+        "Rows":  75,
+        "RowsMatch":  true,
+        "BaselineMs":  7029,
+        "CandidateMs":  1011,
+        "BaselineProcesses":  151,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "worktree-removals-medium",
+        "Rows":  300,
+        "RowsMatch":  true,
+        "BaselineMs":  26092,
+        "CandidateMs":  1010,
+        "BaselineProcesses":  601,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "staged-removals-medium",
+        "Rows":  300,
+        "RowsMatch":  true,
+        "BaselineMs":  25071,
+        "CandidateMs":  1011,
+        "BaselineProcesses":  601,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "mixed-changes-medium",
+        "Rows":  400,
+        "RowsMatch":  true,
+        "BaselineMs":  26063,
+        "CandidateMs":  1011,
+        "BaselineProcesses":  601,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "untracked-first-commit-medium",
+        "Rows":  600,
+        "RowsMatch":  true,
+        "BaselineMs":  1011,
+        "CandidateMs":  1011,
+        "BaselineProcesses":  1,
+        "CandidateProcesses":  1,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "renames-and-quoted-paths-medium",
+        "Rows":  202,
+        "RowsMatch":  true,
+        "BaselineMs":  17045,
+        "CandidateMs":  1010,
+        "BaselineProcesses":  405,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "binary-changes-medium",
+        "Rows":  200,
+        "RowsMatch":  true,
+        "BaselineMs":  12029,
+        "CandidateMs":  1010,
+        "BaselineProcesses":  269,
+        "CandidateProcesses":  3,
+        "Command":  "benchstatus"
+    },
+    {
+        "Scenario":  "large-log-commits",
+        "Rows":  4074,
+        "RowsMatch":  true,
+        "BaselineMs":  1032,
+        "CandidateMs":  1011,
+        "BaselineProcesses":  4,
+        "CandidateProcesses":  4,
+        "Command":  "benchlog"
+    }
+]

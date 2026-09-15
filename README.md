@@ -119,9 +119,44 @@ gitPrime.exe switch <path>
 gitPrime.exe reset <path>
 gitPrime.exe rebase <path>
 gitPrime.exe compareworktree <path>
+gitPrime.exe benchstatus <path>
+gitPrime.exe benchlog <path> [commit-count]
 ```
+
+## Smoke Test
+
+```bat
+gitPrime.exe /test
+```
+
+The built-in smoke test exits with a non-zero code and prints the failing
+assertion message to stdout (and to the debug output channel) when a regression
+test fails.
+
+## Benchmark Harness
+
+`tools\bench_gitprime.ps1` builds synthetic repositories for the slow paths
+gitPrime cares about and compares two builds of the app:
+
+- a baseline build (`-DGITPRIME_BASELINE_DIFFSTATS`) that keeps the original
+  per-file `git diff --numstat` behaviour
+- the current build, which batches those calls into one
+  `git diff --numstat` and one `git diff --numstat --cached` run
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench_gitprime.ps1 -BuildBaseline
+```
+
+The scenarios cover mass working-tree deletions, mass `git rm` removals, mixed
+staged/unstaged/untracked changes, untracked first commits, staged renames plus
+space and unicode quoted paths, binary changes and large log commits, at small,
+medium and large repository sizes. For every scenario the harness requires the
+printed rows (path, status code, added lines, removed lines, binary flag) to be
+identical, then reports wall-clock time and git child-process counts.
+
+Useful switches: `-SkipLarge` for a quick pass, `-KeepRepos` to keep the
+generated repositories, `-OutDir <dir>` to write the raw dumps elsewhere.
 
 ## Contributing
 
 Bug reports are welcome.
-

@@ -452,6 +452,7 @@ static HIMAGELIST g_commit_checkbox_image_list;
 static int g_commit_checkbox_image_size;
 static const wchar_t* COMMIT_MESSAGE_SUPPRESS_NEXT_CTRL_CHAR_PROP = L"gitPrimeCommitSuppressNextCtrlChar";
 static wchar_t g_test_failure_message[512];
+static unsigned long long g_git_process_count;
 
 static BOOL file_exists_not_directory(const wchar_t* path) {
     DWORD attributes;
@@ -3937,6 +3938,7 @@ static BOOL run_git_capture(const wchar_t* repo_path, const wchar_t* arguments, 
         }
     }
 
+    ++g_git_process_count;
     return run_process_capture(command, output, exit_code);
 }
 
@@ -3963,6 +3965,7 @@ static BOOL run_git_has_output(const wchar_t* repo_path, const wchar_t* argument
         }
     }
 
+    ++g_git_process_count;
     return run_process_has_output(command, has_output, exit_code);
 }
 
@@ -4046,6 +4049,7 @@ static BOOL run_git_wait_silent(const wchar_t* repo_path, const wchar_t* argumen
         return FALSE;
     }
 
+    ++g_git_process_count;
     return run_process_wait_silent(command, exit_code);
 }
 
@@ -5136,6 +5140,36 @@ static BOOL test_assert_true(BOOL condition, const wchar_t* message) {
     return TRUE;
 }
 
+static void write_test_message_to_stdout(const wchar_t* message) {
+    HANDLE handle;
+    char buffer[4096];
+    int length;
+    DWORD written;
+
+    if (!message || !message[0]) {
+        return;
+    }
+    handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!handle || handle == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    length = WideCharToMultiByte(CP_UTF8, 0, message, -1, buffer, (int)sizeof(buffer) - 1, NULL, NULL);
+    if (length <= 1) {
+        return;
+    }
+    buffer[length - 1] = '\n';
+    WriteFile(handle, buffer, (DWORD)length, &written, NULL);
+}
+
+static int report_test_failure(void) {
+    if (g_test_failure_message[0]) {
+        OutputDebugStringW(g_test_failure_message);
+        OutputDebugStringW(L"\r\n");
+        write_test_message_to_stdout(g_test_failure_message);
+    }
+    return 1;
+}
+
 static BOOL test_commit_message_ctrl_backspace_char_variant(WPARAM follow_up_char) {
     HWND hwnd;
     WNDPROC original_proc;
@@ -5313,25 +5347,13 @@ static BOOL test_unquote_git_status_paths(void) {
 static int run_tests(void) {
     g_test_failure_message[0] = L'\0';
     if (!test_commit_message_ctrl_backspace_repro_and_fix()) {
-        if (g_test_failure_message[0]) {
-            OutputDebugStringW(g_test_failure_message);
-            OutputDebugStringW(L"\r\n");
-        }
-        return 1;
+        return report_test_failure();
     }
     if (!test_commit_toggle_button_click_notifications()) {
-        if (g_test_failure_message[0]) {
-            OutputDebugStringW(g_test_failure_message);
-            OutputDebugStringW(L"\r\n");
-        }
-        return 1;
+        return report_test_failure();
     }
     if (!test_unquote_git_status_paths()) {
-        if (g_test_failure_message[0]) {
-            OutputDebugStringW(g_test_failure_message);
-            OutputDebugStringW(L"\r\n");
-        }
-        return 1;
+        return report_test_failure();
     }
     return 0;
 }
@@ -7416,37 +7438,39 @@ static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd) {
     UpdateWindow(hwnd);
 }
 
-static void load_log_commit_changes(LogWindowState* state, int index) {
+/* Collects the file list and per-file stats for one commit exactly the way the
+   Show Log changes pane does, so the benchmark harness measures the real path. */
+static BOOL collect_commit_history_entries(
+    const wchar_t* repo_path,
+    const wchar_t* commit_hash,
+    CommitStatusEntry** entries_out,
+    size_t* entry_count_out) {
     wchar_t args[512];
     wchar_t* status_output = NULL;
     wchar_t* line;
     wchar_t* context;
     DWORD exit_code;
-    CommitWindowState* changes;
     CommitStatusEntry* entries = NULL;
     size_t entry_count = 0;
     size_t entry_capacity = 0;
     size_t entry_index;
 
-    if (!state || !state->changes_state || index < 0 || (size_t)index >= state->commit_count) {
-        return;
+    if (entries_out) {
+        *entries_out = NULL;
     }
-    changes = state->changes_state;
-    changes->suppress_file_list_invalidate = TRUE;
-    clear_commit_file_rows(changes);
-    changes->has_synthetic_headers = FALSE;
-    StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
+    if (entry_count_out) {
+        *entry_count_out = 0;
+    }
+    if (!repo_path || !commit_hash || !commit_hash[0] || !entries_out || !entry_count_out) {
+        return FALSE;
+    }
 
-    StringCchPrintfW(args, ARRAYSIZE(args), L"show --pretty=format: --name-status --find-renames %s", state->commits[index].hash);
-    if (!run_git_capture(state->repo_path, args, &status_output, &exit_code) || exit_code != 0 || !status_output) {
-        int row = commit_list_insert_row(changes, L"Unable to load commit changes.", 0);
-        if (row >= 0) {
-            commit_list_set_text(changes, row, 2, L"");
-        }
-        changes->suppress_file_list_invalidate = FALSE;
+    if (FAILED(StringCchPrintfW(args, ARRAYSIZE(args), L"show --pretty=format: --name-status --find-renames %s", commit_hash))) {
+        return FALSE;
+    }
+    if (!run_git_capture(repo_path, args, &status_output, &exit_code) || exit_code != 0 || !status_output) {
         free(status_output);
-        InvalidateRect(changes->file_list, NULL, TRUE);
-        return;
+        return FALSE;
     }
 
     line = wcstok_s(status_output, L"\r\n", &context);
@@ -7489,6 +7513,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
         }
         line = wcstok_s(NULL, L"\r\n", &context);
     }
+    free(status_output);
 
     if (entry_count > 1) {
         qsort(entries, entry_count, sizeof(CommitStatusEntry), commit_status_entry_compare_qsort);
@@ -7500,8 +7525,8 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
         HistoryNumstatEntry* stat_entries = NULL;
         size_t stat_count = 0;
         DWORD numstat_exit_code = 0;
-        if (SUCCEEDED(StringCchPrintfW(numstat_args, ARRAYSIZE(numstat_args), L"show --pretty=format: --numstat --find-renames %s", state->commits[index].hash))
-            && run_git_capture(state->repo_path, numstat_args, &numstat_output, &numstat_exit_code)
+        if (SUCCEEDED(StringCchPrintfW(numstat_args, ARRAYSIZE(numstat_args), L"show --pretty=format: --numstat --find-renames %s", commit_hash))
+            && run_git_capture(repo_path, numstat_args, &numstat_output, &numstat_exit_code)
             && numstat_exit_code == 0
             && numstat_output) {
             parse_history_numstat_entries(numstat_output, &stat_entries, &stat_count);
@@ -7527,6 +7552,35 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
         free(numstat_output);
     }
 
+    *entries_out = entries;
+    *entry_count_out = entry_count;
+    return TRUE;
+}
+
+static void load_log_commit_changes(LogWindowState* state, int index) {
+    CommitWindowState* changes;
+    CommitStatusEntry* entries = NULL;
+    size_t entry_count = 0;
+
+    if (!state || !state->changes_state || index < 0 || (size_t)index >= state->commit_count) {
+        return;
+    }
+    changes = state->changes_state;
+    changes->suppress_file_list_invalidate = TRUE;
+    clear_commit_file_rows(changes);
+    changes->has_synthetic_headers = FALSE;
+    StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
+
+    if (!collect_commit_history_entries(state->repo_path, state->commits[index].hash, &entries, &entry_count)) {
+        int row = commit_list_insert_row(changes, L"Unable to load commit changes.", 0);
+        if (row >= 0) {
+            commit_list_set_text(changes, row, 2, L"");
+        }
+        changes->suppress_file_list_invalidate = FALSE;
+        InvalidateRect(changes->file_list, NULL, TRUE);
+        return;
+    }
+
     render_commit_entries(changes, entries, entry_count, COMMIT_ENTRY_RENDER_HISTORY, FALSE, NULL, NULL, NULL);
 
     if (entry_count == 0) {
@@ -7536,7 +7590,6 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
         }
     }
     free(entries);
-    free(status_output);
     changes->suppress_file_list_invalidate = FALSE;
     commit_changes_view_sync_scrollbar(changes->file_list, changes);
     InvalidateRect(changes->file_list, NULL, TRUE);
@@ -8630,6 +8683,9 @@ static void set_binary_size_cells(
     }
 }
 
+/* Reference implementation kept for the benchmark baseline build
+   (-DGITPRIME_BASELINE_DIFFSTATS): two git invocations per changed path. The
+   shipping build batches this work in collect_commit_diff_stats. */
 static BOOL get_commit_diff_stats(const wchar_t* repo_path, const wchar_t* path, wchar_t* added, size_t added_count, wchar_t* removed, size_t removed_count, BOOL* binary_out) {
     wchar_t quoted_path[4096];
     wchar_t args[1024];
@@ -9415,7 +9471,14 @@ static BOOL unquote_git_status_path(const wchar_t* input, wchar_t* output, size_
                         ++p;
                         ++digits;
                     }
-                    ch = (wchar_t)value;
+                    /* Git emits \NNN for raw path bytes, so keep the byte as-is
+                       instead of re-encoding it as UTF-8 below. */
+                    if (byte_index + 1 >= ARRAYSIZE(bytes)) {
+                        output[0] = L'\0';
+                        return FALSE;
+                    }
+                    bytes[byte_index++] = (char)(unsigned char)(value & 0xFF);
+                    continue;
                 }
                 break;
             }
@@ -9518,10 +9581,327 @@ static void apply_commit_sort(CommitWindowState* state) {
     }
 }
 
+typedef struct {
+    wchar_t path[2048];
+    long added;
+    long removed;
+    BOOL binary;
+} CommitDiffStat;
+
+#ifdef GITPRIME_BASELINE_DIFFSTATS
+/* Pre-optimization reference path: two git diff --numstat calls per changed
+   path. Only compiled into the harness baseline binary so the benchmark can
+   compare the batched implementation against the original behaviour. */
+static void collect_commit_diff_stats_per_file(const wchar_t* repo_path, CommitStatusEntry* entries, size_t entry_count) {
+    size_t entry_index;
+
+    for (entry_index = 0; entry_index < entry_count; ++entry_index) {
+        wchar_t added[32];
+        wchar_t removed[32];
+        BOOL is_binary = FALSE;
+
+        if (entries[entry_index].code[0] == L'?' || entries[entry_index].code[1] == L'?') {
+            continue;
+        }
+        if (get_commit_diff_stats(repo_path, entries[entry_index].path, added, ARRAYSIZE(added), removed, ARRAYSIZE(removed), &is_binary)) {
+            entries[entry_index].added_lines = parse_commit_stat_cell(added);
+            entries[entry_index].removed_lines = parse_commit_stat_cell(removed);
+            entries[entry_index].binary = is_binary;
+        }
+    }
+}
+#endif
+
+static int __cdecl commit_diff_stat_compare_qsort(const void* left_ptr, const void* right_ptr) {
+    const CommitDiffStat* left = (const CommitDiffStat*)left_ptr;
+    const CommitDiffStat* right = (const CommitDiffStat*)right_ptr;
+    return _wcsicmp(left->path, right->path);
+}
+
+static BOOL append_commit_diff_stats(wchar_t* output, CommitDiffStat** stats, size_t* count, size_t* capacity) {
+    CommitDiffStat* current_stats;
+    size_t current_count;
+    size_t current_capacity;
+    wchar_t* context;
+    wchar_t* line;
+
+    if (!stats || !count || !capacity) {
+        return FALSE;
+    }
+
+    current_stats = *stats;
+    current_count = *count;
+    current_capacity = *capacity;
+
+    if (!output || !output[0]) {
+        *stats = current_stats;
+        *count = current_count;
+        *capacity = current_capacity;
+        return TRUE;
+    }
+
+    context = NULL;
+    line = wcstok_s(output, L"\r\n", &context);
+    while (line) {
+        wchar_t* first_tab = wcschr(line, L'\t');
+        wchar_t* second_tab = first_tab ? wcschr(first_tab + 1, L'\t') : NULL;
+
+        if (first_tab && second_tab) {
+            wchar_t* added_value;
+            wchar_t* removed_value;
+            wchar_t* path_value;
+            wchar_t parsed_path[2048];
+            wchar_t* end;
+            CommitDiffStat stat_entry;
+
+            *first_tab = L'\0';
+            *second_tab = L'\0';
+            added_value = line;
+            removed_value = first_tab + 1;
+            path_value = second_tab + 1;
+
+            ZeroMemory(&stat_entry, sizeof(stat_entry));
+            if ((added_value[0] == L'-' && added_value[1] == L'\0')
+                || (removed_value[0] == L'-' && removed_value[1] == L'\0')) {
+                stat_entry.binary = TRUE;
+            } else {
+                stat_entry.added = wcstol(added_value, &end, 10);
+                if (!end || *end != L'\0') {
+                    line = wcstok_s(NULL, L"\r\n", &context);
+                    continue;
+                }
+                stat_entry.removed = wcstol(removed_value, &end, 10);
+                if (!end || *end != L'\0') {
+                    line = wcstok_s(NULL, L"\r\n", &context);
+                    continue;
+                }
+            }
+
+            if (!unquote_git_status_path(path_value, parsed_path, ARRAYSIZE(parsed_path))) {
+                line = wcstok_s(NULL, L"\r\n", &context);
+                continue;
+            }
+            normalize_commit_pathspec(parsed_path, ARRAYSIZE(parsed_path));
+
+            if (parsed_path[0]) {
+                if (current_count == current_capacity) {
+                    size_t next_capacity = current_capacity ? current_capacity * 2 : 256;
+                    CommitDiffStat* next_stats = (CommitDiffStat*)realloc(current_stats, next_capacity * sizeof(CommitDiffStat));
+                    if (!next_stats) {
+                        *stats = current_stats;
+                        *count = current_count;
+                        *capacity = current_capacity;
+                        return FALSE;
+                    }
+                    current_stats = next_stats;
+                    current_capacity = next_capacity;
+                }
+                StringCchCopyW(current_stats[current_count].path, ARRAYSIZE(current_stats[current_count].path), parsed_path);
+                current_stats[current_count].added = stat_entry.added;
+                current_stats[current_count].removed = stat_entry.removed;
+                current_stats[current_count].binary = stat_entry.binary;
+                ++current_count;
+            }
+        }
+
+        line = wcstok_s(NULL, L"\r\n", &context);
+    }
+
+    *stats = current_stats;
+    *count = current_count;
+    *capacity = current_capacity;
+    return TRUE;
+}
+
+static void collect_commit_diff_stats(const wchar_t* repo_path, CommitStatusEntry* entries, size_t entry_count) {
+    CommitDiffStat* stats = NULL;
+    size_t stat_count = 0;
+    size_t stat_capacity = 0;
+    wchar_t* output;
+    DWORD exit_code;
+    size_t stat_index;
+    size_t entry_index;
+    size_t stats_needed = 0;
+
+    if (!repo_path || !repo_path[0] || !entries || entry_count == 0) {
+        return;
+    }
+
+    for (entry_index = 0; entry_index < entry_count; ++entry_index) {
+        if (entries[entry_index].code[0] != L'?' && entries[entry_index].code[1] != L'?') {
+            ++stats_needed;
+        }
+    }
+    if (stats_needed == 0) {
+        return;
+    }
+
+    /* One batched call for worktree-vs-index and one for index-vs-HEAD replaces
+       two git invocations per changed path. --no-renames keeps the per-path
+       totals identical to the previous pathspec-limited queries. */
+    output = NULL;
+    if (run_git_capture(repo_path, L"diff --numstat --no-renames", &output, &exit_code) && exit_code == 0 && output) {
+        append_commit_diff_stats(output, &stats, &stat_count, &stat_capacity);
+    }
+    free(output);
+
+    output = NULL;
+    if (run_git_capture(repo_path, L"diff --numstat --cached --no-renames", &output, &exit_code) && exit_code == 0 && output) {
+        append_commit_diff_stats(output, &stats, &stat_count, &stat_capacity);
+    }
+    free(output);
+
+    if (stat_count > 1) {
+        qsort(stats, stat_count, sizeof(CommitDiffStat), commit_diff_stat_compare_qsort);
+    }
+
+    stat_index = 0;
+    for (entry_index = 0; entry_index < entry_count; ++entry_index) {
+        long total_added = 0;
+        long total_removed = 0;
+        BOOL any = FALSE;
+        BOOL binary = FALSE;
+
+        if (entries[entry_index].code[0] == L'?' || entries[entry_index].code[1] == L'?') {
+            continue;
+        }
+
+        while (stat_index < stat_count && _wcsicmp(stats[stat_index].path, entries[entry_index].path) < 0) {
+            ++stat_index;
+        }
+
+        {
+            size_t scan = stat_index;
+            while (scan < stat_count && _wcsicmp(stats[scan].path, entries[entry_index].path) == 0) {
+                any = TRUE;
+                total_added += stats[scan].added;
+                total_removed += stats[scan].removed;
+                if (stats[scan].binary) {
+                    binary = TRUE;
+                }
+                ++scan;
+            }
+        }
+
+        if (!any) {
+            continue;
+        }
+
+        if (binary) {
+            entries[entry_index].binary = TRUE;
+            entries[entry_index].added_lines = 0;
+            entries[entry_index].removed_lines = 0;
+        } else {
+            entries[entry_index].binary = FALSE;
+            entries[entry_index].added_lines = (int)total_added;
+            entries[entry_index].removed_lines = (int)total_removed;
+        }
+    }
+
+    free(stats);
+}
+
+static void collect_commit_status_entries(
+    const wchar_t* repo_path,
+    wchar_t* status_output,
+    BOOL show_whole_project,
+    const wchar_t* scope_prefix,
+    const wchar_t* search_filter,
+    CommitStatusEntry** entries_out,
+    size_t* entry_count_out) {
+    CommitStatusEntry* entries = NULL;
+    size_t entry_count = 0;
+    size_t entry_capacity = 0;
+    wchar_t* line;
+    wchar_t* context;
+
+    if (entries_out) {
+        *entries_out = NULL;
+    }
+    if (entry_count_out) {
+        *entry_count_out = 0;
+    }
+    if (!entries_out || !entry_count_out || !status_output) {
+        return;
+    }
+
+    context = NULL;
+    line = wcstok_s(status_output, L"\r\n", &context);
+    while (line) {
+        if (wcslen(line) >= 4) {
+            wchar_t code[3];
+            wchar_t* path = line + 3;
+            while (*path == L' ') {
+                ++path;
+            }
+            if (path[0]) {
+                wchar_t full_path[2048];
+                wchar_t filter_path[2048];
+                wchar_t* slash;
+
+                code[0] = line[0];
+                code[1] = line[1];
+                code[2] = L'\0';
+                if (!unquote_git_status_path(path, full_path, ARRAYSIZE(full_path))) {
+                    line = wcstok_s(NULL, L"\r\n", &context);
+                    continue;
+                }
+                normalize_commit_pathspec(full_path, ARRAYSIZE(full_path));
+                StringCchCopyW(filter_path, ARRAYSIZE(filter_path), full_path);
+                slash = filter_path;
+                while (*slash) {
+                    if (*slash == L'\\') {
+                        *slash = L'/';
+                    }
+                    ++slash;
+                }
+                if (!show_whole_project && scope_prefix && scope_prefix[0]
+                    && _wcsnicmp(filter_path, scope_prefix, wcslen(scope_prefix)) != 0) {
+                    line = wcstok_s(NULL, L"\r\n", &context);
+                    continue;
+                }
+                if (search_filter && search_filter[0] && !contains_case_insensitive(filter_path, search_filter)) {
+                    line = wcstok_s(NULL, L"\r\n", &context);
+                    continue;
+                }
+
+                if (entry_count == entry_capacity) {
+                    size_t next_capacity = entry_capacity ? entry_capacity * 2 : 64;
+                    CommitStatusEntry* next_entries = (CommitStatusEntry*)realloc(entries, next_capacity * sizeof(CommitStatusEntry));
+                    if (!next_entries) {
+                        break;
+                    }
+                    entries = next_entries;
+                    entry_capacity = next_capacity;
+                }
+                ZeroMemory(&entries[entry_count], sizeof(entries[entry_count]));
+                StringCchCopyW(entries[entry_count].code, ARRAYSIZE(entries[entry_count].code), code);
+                StringCchCopyW(entries[entry_count].path, ARRAYSIZE(entries[entry_count].path), full_path);
+                entries[entry_count].added_lines = 0;
+                entries[entry_count].removed_lines = 0;
+                entries[entry_count].binary = FALSE;
+                ++entry_count;
+            }
+        }
+        line = wcstok_s(NULL, L"\r\n", &context);
+    }
+
+    if (entry_count > 1) {
+        qsort(entries, entry_count, sizeof(CommitStatusEntry), commit_status_entry_compare_qsort);
+    }
+
+#ifdef GITPRIME_BASELINE_DIFFSTATS
+    collect_commit_diff_stats_per_file(repo_path, entries, entry_count);
+#else
+    collect_commit_diff_stats(repo_path, entries, entry_count);
+#endif
+
+    *entries_out = entries;
+    *entry_count_out = entry_count;
+}
+
 static void refresh_commit_status(CommitWindowState* state) {
     wchar_t* output;
-    wchar_t* mutable_output;
-    wchar_t* line;
     wchar_t* context;
     DWORD exit_code;
     int item_count;
@@ -9594,7 +9974,6 @@ static void refresh_commit_status(CommitWindowState* state) {
     append_commit_timing_log(L"commit status git uall end");
 
     state->has_synthetic_headers = FALSE;
-    mutable_output = output;
     {
         typedef struct {
             wchar_t path[2048];
@@ -9616,88 +9995,20 @@ static void refresh_commit_status(CommitWindowState* state) {
         CommitStatusEntry* entries = NULL;
         size_t entry_index = 0;
         size_t entry_count = 0;
-        size_t entry_capacity = 0;
         FolderInfo* folders = NULL;
         size_t folder_count = 0;
         size_t folder_capacity = 0;
 
-        context = NULL;
-        line = wcstok_s(mutable_output, L"\r\n", &context);
-        while (line) {
-            if (wcslen(line) >= 4) {
-                wchar_t code[3];
-                wchar_t* path = line + 3;
-                while (*path == L' ') {
-                    ++path;
-                }
-                if (path[0]) {
-                    wchar_t full_path[2048];
-                    wchar_t filter_path[2048];
-                    wchar_t* slash;
-
-                    code[0] = line[0];
-                    code[1] = line[1];
-                    code[2] = L'\0';
-                    if (!unquote_git_status_path(path, full_path, ARRAYSIZE(full_path))) {
-                        line = wcstok_s(NULL, L"\r\n", &context);
-                        continue;
-                    }
-                    normalize_commit_pathspec(full_path, ARRAYSIZE(full_path));
-                    StringCchCopyW(filter_path, ARRAYSIZE(filter_path), full_path);
-                    slash = filter_path;
-                    while (*slash) {
-                        if (*slash == L'\\') {
-                            *slash = L'/';
-                        }
-                        ++slash;
-                    }
-                    if (!show_whole_project && state->scope_prefix[0]
-                        && _wcsnicmp(filter_path, state->scope_prefix, wcslen(state->scope_prefix)) != 0) {
-                        line = wcstok_s(NULL, L"\r\n", &context);
-                        continue;
-                    }
-                    if (has_search_filter && !contains_case_insensitive(filter_path, search_filter)) {
-                        line = wcstok_s(NULL, L"\r\n", &context);
-                        continue;
-                    }
-
-                    if (entry_count == entry_capacity) {
-                        size_t next_capacity = entry_capacity ? entry_capacity * 2 : 64;
-                        CommitStatusEntry* next_entries = (CommitStatusEntry*)realloc(entries, next_capacity * sizeof(CommitStatusEntry));
-                        if (!next_entries) {
-                            break;
-                        }
-                        entries = next_entries;
-                        entry_capacity = next_capacity;
-                    }
-                    ZeroMemory(&entries[entry_count], sizeof(entries[entry_count]));
-                    StringCchCopyW(entries[entry_count].code, ARRAYSIZE(entries[entry_count].code), code);
-                    StringCchCopyW(entries[entry_count].path, ARRAYSIZE(entries[entry_count].path), full_path);
-                    entries[entry_count].added_lines = 0;
-                    entries[entry_count].removed_lines = 0;
-                    entries[entry_count].binary = FALSE;
-                    ++entry_count;
-                }
-            }
-            line = wcstok_s(NULL, L"\r\n", &context);
-        }
-
-        if (entry_count > 1) {
-            qsort(entries, entry_count, sizeof(CommitStatusEntry), commit_status_entry_compare_qsort);
-        }
-
-        for (entry_index = 0; entry_index < entry_count; ++entry_index) {
-            if (entries[entry_index].code[0] != L'?' && entries[entry_index].code[1] != L'?') {
-                wchar_t added[32];
-                wchar_t removed[32];
-                BOOL is_binary = FALSE;
-                if (get_commit_diff_stats(state->repo_path, entries[entry_index].path, added, ARRAYSIZE(added), removed, ARRAYSIZE(removed), &is_binary)) {
-                    entries[entry_index].added_lines = parse_commit_stat_cell(added);
-                    entries[entry_index].removed_lines = parse_commit_stat_cell(removed);
-                    entries[entry_index].binary = is_binary;
-                }
-            }
-        }
+        append_commit_timing_log(L"commit status collect begin");
+        collect_commit_status_entries(
+            state->repo_path,
+            output,
+            show_whole_project,
+            state->scope_prefix,
+            has_search_filter ? search_filter : NULL,
+            &entries,
+            &entry_count);
+        append_commit_timing_log(L"commit status collect end");
 
         {
             size_t entry_index;
@@ -10344,6 +10655,7 @@ static BOOL run_git_redirect_files(const wchar_t* repo_path, const wchar_t* argu
         return FALSE;
     }
     ZeroMemory(&process_info, sizeof(process_info));
+    ++g_git_process_count;
     ok = CreateProcessW(NULL, mutable_command, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup_info, &process_info);
     free(mutable_command);
     CloseHandle(input);
@@ -12930,7 +13242,9 @@ static void show_usage(void) {
         L"  switch <path>\n"
         L"  reset <path>\n"
         L"  rebase <path>\n"
-        L"  compareworktree <path>",
+        L"  compareworktree <path>\n"
+        L"  benchstatus <path>\n"
+        L"  benchlog <path> [commit-count]",
         APP_TITLE,
         MB_OK | MB_ICONINFORMATION);
 }
@@ -12945,6 +13259,157 @@ static void show_about_dialog(void) {
         L"Commit, Show Log, Push, Pull, Switch, Rebase, Reset, Compare, Clone, Create Repo, About.",
         L"About gitPrime",
         MB_OK | MB_ICONINFORMATION);
+}
+
+static void bench_write_utf8(const wchar_t* text) {
+    HANDLE handle;
+    char buffer[16384];
+    int length;
+    DWORD written;
+
+    if (!text || !text[0]) {
+        return;
+    }
+    handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!handle || handle == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    length = WideCharToMultiByte(CP_UTF8, 0, text, -1, buffer, (int)sizeof(buffer) - 1, NULL, NULL);
+    if (length <= 1) {
+        return;
+    }
+    WriteFile(handle, buffer, (DWORD)(length - 1), &written, NULL);
+}
+
+static void bench_write_row(const CommitStatusEntry* entry) {
+    wchar_t line[2600];
+
+    if (!entry) {
+        return;
+    }
+    if (SUCCEEDED(StringCchPrintfW(
+        line,
+        ARRAYSIZE(line),
+        L"ROW\t%ls\t%d\t%d\t%d\t%ls\n",
+        entry->code,
+        entry->added_lines,
+        entry->removed_lines,
+        entry->binary ? 1 : 0,
+        entry->path))) {
+        bench_write_utf8(line);
+    }
+}
+
+static void bench_write_metric(const wchar_t* label, unsigned long long value) {
+    wchar_t line[256];
+
+    if (SUCCEEDED(StringCchPrintfW(line, ARRAYSIZE(line), L"%ls\t%llu\n", label, value))) {
+        bench_write_utf8(line);
+    }
+}
+
+static int run_bench_status(const wchar_t* path) {
+    wchar_t repo_root[MAX_PATH];
+    wchar_t* output = NULL;
+    DWORD exit_code = 0;
+    CommitStatusEntry* entries = NULL;
+    size_t entry_count = 0;
+    unsigned long long start_tick;
+    unsigned long long start_processes;
+    unsigned long long elapsed_ms;
+    unsigned long long processes;
+    size_t entry_index;
+
+    if (!resolve_repo_root(path, repo_root, ARRAYSIZE(repo_root))) {
+        bench_write_utf8(L"ERROR\tnot a git repository\n");
+        return 1;
+    }
+
+    start_processes = g_git_process_count;
+    start_tick = GetTickCount();
+    if (run_git_capture(repo_root, L"status --short -uall", &output, &exit_code) && exit_code == 0 && output) {
+        collect_commit_status_entries(repo_root, output, TRUE, NULL, NULL, &entries, &entry_count);
+    }
+    elapsed_ms = GetTickCount() - start_tick;
+    processes = g_git_process_count - start_processes;
+
+    bench_write_utf8(L"BENCH\tstatus\n");
+    bench_write_metric(L"elapsed_ms", elapsed_ms);
+    bench_write_metric(L"git_processes", processes);
+    bench_write_metric(L"entries", (unsigned long long)entry_count);
+    for (entry_index = 0; entry_index < entry_count; ++entry_index) {
+        bench_write_row(&entries[entry_index]);
+    }
+    bench_write_utf8(L"END\n");
+
+    free(entries);
+    free(output);
+    return 0;
+}
+
+static int run_bench_log(const wchar_t* path, int commit_limit) {
+    wchar_t repo_root[MAX_PATH];
+    wchar_t* output = NULL;
+    wchar_t* line;
+    wchar_t* context;
+    DWORD exit_code = 0;
+    unsigned long long start_tick;
+    unsigned long long start_processes;
+    unsigned long long elapsed_ms;
+    unsigned long long processes;
+    int printed_commits = 0;
+    size_t total_entries = 0;
+
+    if (commit_limit <= 0) {
+        commit_limit = 5;
+    }
+    if (!resolve_repo_root(path, repo_root, ARRAYSIZE(repo_root))) {
+        bench_write_utf8(L"ERROR\tnot a git repository\n");
+        return 1;
+    }
+
+    start_processes = g_git_process_count;
+    start_tick = GetTickCount();
+    if (!run_git_capture(repo_root, L"log --all --pretty=format:%H -n 300", &output, &exit_code) || exit_code != 0 || !output) {
+        bench_write_utf8(L"ERROR\tunable to read git log\n");
+        free(output);
+        return 1;
+    }
+
+    context = NULL;
+    line = wcstok_s(output, L"\r\n", &context);
+    while (line && printed_commits < commit_limit) {
+        CommitStatusEntry* entries = NULL;
+        size_t entry_count = 0;
+        size_t entry_index;
+
+        if (line[0]) {
+            bench_write_utf8(L"COMMIT\t");
+            bench_write_utf8(line);
+            bench_write_utf8(L"\n");
+            if (collect_commit_history_entries(repo_root, line, &entries, &entry_count)) {
+                for (entry_index = 0; entry_index < entry_count; ++entry_index) {
+                    bench_write_row(&entries[entry_index]);
+                }
+                total_entries += entry_count;
+            }
+            ++printed_commits;
+        }
+        free(entries);
+        line = wcstok_s(NULL, L"\r\n", &context);
+    }
+    free(output);
+
+    elapsed_ms = GetTickCount() - start_tick;
+    processes = g_git_process_count - start_processes;
+
+    bench_write_utf8(L"BENCH\tlog\n");
+    bench_write_metric(L"elapsed_ms", elapsed_ms);
+    bench_write_metric(L"git_processes", processes);
+    bench_write_metric(L"commits", (unsigned long long)printed_commits);
+    bench_write_metric(L"entries", (unsigned long long)total_entries);
+    bench_write_utf8(L"END\n");
+    return 0;
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, int show_command) {
@@ -13010,6 +13475,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
 
     if (_wcsicmp(argv[1], L"commithere") == 0) {
         int result = show_commit_here_window();
+        LocalFree(argv);
+        return result;
+    }
+
+    if (_wcsicmp(argv[1], L"benchstatus") == 0 && argc >= 3) {
+        int result;
+        normalize_directory(argv[2]);
+        result = run_bench_status(argv[2]);
+        LocalFree(argv);
+        return result;
+    }
+
+    if (_wcsicmp(argv[1], L"benchlog") == 0 && argc >= 3) {
+        int result;
+        int commit_limit = (argc >= 4) ? _wtoi(argv[3]) : 5;
+        normalize_directory(argv[2]);
+        result = run_bench_log(argv[2], commit_limit);
         LocalFree(argv);
         return result;
     }
