@@ -519,16 +519,23 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
 #define NIGHT_SELECTED RGB(38, 38, 38)
 #define NIGHT_SEPARATOR RGB(29, 29, 29)
 #define NIGHT_BORDER RGB(36, 36, 36)
+/* Checked commit toggles (New Branch / Amend Last) read brighter than the shared selected surface. */
+#define NIGHT_TOGGLE_ON RGB(58, 58, 58)
+#define NIGHT_TOGGLE_ON_BORDER RGB(124, 124, 124)
 #define NIGHT_PRIMARY RGB(176, 176, 176)
+#define NIGHT_BRIGHT RGB(255, 255, 255)
 #define NIGHT_TEXT RGB(140, 140, 140)
 #define NIGHT_HEADING RGB(148, 148, 148)
 #define NIGHT_SECONDARY RGB(94, 94, 94)
 #define NIGHT_DIM RGB(66, 66, 66)
 #define NIGHT_GRAPH RGB(65, 77, 68)
-#define NIGHT_BRANCH_FILL RGB(44, 31, 31)
-#define NIGHT_BRANCH_TEXT RGB(163, 125, 123)
-#define NIGHT_REF_FILL RGB(29, 39, 31)
-#define NIGHT_REF_TEXT RGB(114, 142, 119)
+/* Show Log ref pills: branch tips read red, every other ref reads green. */
+#define NIGHT_BRANCH_FILL RGB(214, 42, 42)
+#define NIGHT_BRANCH_TEXT RGB(255, 246, 245)
+#define NIGHT_REF_FILL RGB(70, 206, 99)
+#define NIGHT_REF_TEXT RGB(9, 32, 15)
+/* The commit window's branch label keeps the older muted tone. */
+#define NIGHT_BRANCH_LABEL RGB(163, 125, 123)
 #define NIGHT_ADD RGB(106, 139, 112)
 #define NIGHT_DELETE RGB(151, 108, 108)
 #define NIGHT_EDIT RGB(143, 130, 94)
@@ -557,6 +564,9 @@ static COLORREF g_commit_button_submit_pressed_color = NIGHT_SELECTED;
 static COLORREF g_commit_button_submit_normal_color = NIGHT_RAISED;
 static COLORREF g_commit_button_toggle_disabled_color = NIGHT_SURFACE;
 static COLORREF g_commit_button_toggle_active_color = NIGHT_SELECTED;
+static COLORREF g_commit_button_toggle_on_color = NIGHT_TOGGLE_ON;
+static COLORREF g_commit_button_toggle_on_border_color = NIGHT_TOGGLE_ON_BORDER;
+static COLORREF g_commit_button_toggle_on_text_color = NIGHT_TEXT;
 static COLORREF g_commit_button_toggle_normal_color = NIGHT_RAISED;
 static COLORREF g_commit_button_project_off_color = NIGHT_RAISED;
 static COLORREF g_commit_button_project_on_color = NIGHT_SELECTED;
@@ -568,7 +578,7 @@ static COLORREF g_commit_button_default_normal_color = NIGHT_RAISED;
 static COLORREF g_commit_button_text_disabled_color = NIGHT_DIM;
 static COLORREF g_commit_button_text_normal_color = NIGHT_SECONDARY;
 static COLORREF g_commit_label_tone_color = NIGHT_HEADING;
-static COLORREF g_commit_branch_accent_color = NIGHT_BRANCH_TEXT;
+static COLORREF g_commit_branch_accent_color = NIGHT_BRANCH_LABEL;
 static COLORREF g_commit_counts_secondary_text_color = NIGHT_SECONDARY;
 static COLORREF g_commit_size_preview_color = NIGHT_SECONDARY;
 static COLORREF g_commit_size_preview_unit_color = NIGHT_DIM;
@@ -592,6 +602,8 @@ static COLORREF g_changes_size_text_color = RGB(198, 198, 198);
 static COLORREF g_changes_size_unit_color = RGB(156, 156, 156);
 
 static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
+/* The commit carrying the current-branch pill is the Show Log headline row. */
+static COLORREF g_commit_tip_subject_color = NIGHT_BRIGHT;
 static const COLORREF g_log_lane_colors[] = {
     NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
     RGB(68, 76, 69), RGB(59, 68, 62), RGB(72, 81, 73), RGB(62, 74, 66)
@@ -2384,6 +2396,8 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
     RECT rc;
     RECT text_rect;
     wchar_t text[128];
+    int control_id;
+    BOOL bright_on;
     BOOL checked;
     BOOL disabled;
     COLORREF bg_color;
@@ -2397,17 +2411,31 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
     HGDIOBJ old_font = NULL;
 
     GetClientRect(hwnd, &rc);
+    control_id = GetDlgCtrlID(hwnd);
+    /* New Branch and Amend Last advertise their on state with a brighter fill and outline. */
+    bright_on = (control_id == IDC_COMMIT_NEW_BRANCH_ON || control_id == IDC_COMMIT_AMEND_ON);
     checked = (SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED);
     disabled = !IsWindowEnabled(hwnd);
-    bg_color = checked ? g_commit_button_toggle_active_color : g_commit_button_toggle_normal_color;
-    border_color = checked ? g_commit_button_project_on_border_color : g_commit_button_project_off_border_color;
-    text_color = disabled ? g_commit_button_text_disabled_color : g_commit_button_text_normal_color;
+    if (checked && bright_on) {
+        bg_color = g_commit_button_toggle_on_color;
+        border_color = g_commit_button_toggle_on_border_color;
+        text_color = g_commit_button_toggle_on_text_color;
+    } else {
+        bg_color = checked ? g_commit_button_toggle_active_color : g_commit_button_toggle_normal_color;
+        border_color = checked ? g_commit_button_project_on_border_color : g_commit_button_project_off_border_color;
+        text_color = g_commit_button_text_normal_color;
+    }
     if (disabled) {
         bg_color = g_commit_button_toggle_disabled_color;
         border_color = g_commit_group_border_color;
+        text_color = g_commit_button_text_disabled_color;
     }
 
     bg_color = night_button_surface(hwnd, bg_color, disabled);
+    if (!disabled && checked && bright_on) {
+        /* Focus and hover sit darker than the on fill and would dull the toggled-on tone. */
+        bg_color = g_commit_button_toggle_on_color;
+    }
     if (disabled) border_color = bg_color;
     FillRect(dc, &rc, g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1));
     InflateRect(&rc, -1, -1);
@@ -5320,6 +5348,152 @@ static BOOL test_commit_toggle_button_click_notifications(void) {
     return TRUE;
 }
 
+static int toggle_color_brightness(COLORREF color) {
+    return (int)GetRValue(color) + (int)GetGValue(color) + (int)GetBValue(color);
+}
+
+static COLORREF sample_commit_toggle_pixel(HWND button, BOOL checked, int x, int y) {
+    HDC screen_dc;
+    HDC mem_dc;
+    HBITMAP bitmap;
+    HGDIOBJ old_bitmap;
+    RECT rc;
+    COLORREF color;
+
+    GetClientRect(button, &rc);
+    if (x < 0 || y < 0 || x >= rc.right || y >= rc.bottom) {
+        return CLR_INVALID;
+    }
+
+    screen_dc = GetDC(NULL);
+    if (!screen_dc) {
+        return CLR_INVALID;
+    }
+    mem_dc = CreateCompatibleDC(screen_dc);
+    bitmap = mem_dc ? CreateCompatibleBitmap(screen_dc, rc.right, rc.bottom) : NULL;
+    ReleaseDC(NULL, screen_dc);
+    if (!mem_dc || !bitmap) {
+        if (bitmap) {
+            DeleteObject(bitmap);
+        }
+        if (mem_dc) {
+            DeleteDC(mem_dc);
+        }
+        return CLR_INVALID;
+    }
+
+    old_bitmap = SelectObject(mem_dc, bitmap);
+    SendMessageW(button, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+    draw_commit_toggle_button(button, mem_dc);
+    color = GetPixel(mem_dc, x, y);
+    SelectObject(mem_dc, old_bitmap);
+    DeleteObject(bitmap);
+    DeleteDC(mem_dc);
+    return color;
+}
+
+static BOOL test_commit_toggle_on_state_brightness(void) {
+    typedef struct {
+        int control_id;
+        const wchar_t* label;
+        BOOL bright_when_on;
+    } ToggleBrightnessCase;
+    static const ToggleBrightnessCase cases[] = {
+        { IDC_COMMIT_NEW_BRANCH_ON, L"New Branch", TRUE },
+        { IDC_COMMIT_AMEND_ON, L"Amend Last", TRUE },
+        { IDC_COMMIT_SHOW_PROJECT_ON, L"Whole Project", FALSE }
+    };
+    wchar_t report[512];
+    WNDCLASSW wc;
+    HWND host = NULL;
+    BOOL ok = FALSE;
+    size_t i;
+
+    register_commit_toggle_button_class();
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = g_instance;
+    wc.lpszClassName = L"gitPrimeCommitToggleBrightnessTest";
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: failed to register host class.");
+        return FALSE;
+    }
+
+    host = CreateWindowExW(0, wc.lpszClassName, L"gitPrime Commit Toggle Brightness Test", WS_OVERLAPPEDWINDOW,
+                           CW_USEDEFAULT, CW_USEDEFAULT, 320, 200, NULL, NULL, g_instance, NULL);
+    if (!host) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: failed to create host window.");
+        return FALSE;
+    }
+
+    for (i = 0; i < ARRAYSIZE(cases); ++i) {
+        HWND button;
+        RECT rc;
+        COLORREF off_fill;
+        COLORREF off_border;
+        COLORREF on_fill;
+        COLORREF on_border;
+        int fill_delta;
+        int border_delta;
+        int sample_y;
+
+        button = CreateWindowExW(0, L"gitPrimeCommitToggleButton", cases[i].label, WS_CHILD | WS_TABSTOP,
+                                 0, 0, 120, 28, host, (HMENU)(INT_PTR)cases[i].control_id, g_instance, NULL);
+        if (!button) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: failed to create toggle button.");
+            goto cleanup;
+        }
+
+        GetClientRect(button, &rc);
+        sample_y = rc.bottom / 2;
+        off_fill = sample_commit_toggle_pixel(button, BST_UNCHECKED, 4, sample_y);
+        off_border = sample_commit_toggle_pixel(button, BST_UNCHECKED, 1, sample_y);
+        on_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
+        on_border = sample_commit_toggle_pixel(button, BST_CHECKED, 1, sample_y);
+        DestroyWindow(button);
+
+        if (off_fill == CLR_INVALID || off_border == CLR_INVALID || on_fill == CLR_INVALID || on_border == CLR_INVALID) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: unable to sample rendered button pixels.");
+            goto cleanup;
+        }
+
+        fill_delta = toggle_color_brightness(on_fill) - toggle_color_brightness(off_fill);
+        border_delta = toggle_color_brightness(on_border) - toggle_color_brightness(off_border);
+
+        StringCchPrintfW(report, ARRAYSIZE(report),
+                         L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d)\n",
+                         cases[i].label,
+                         (unsigned)GetRValue(off_fill), (unsigned)GetGValue(off_fill), (unsigned)GetBValue(off_fill),
+                         (unsigned)GetRValue(off_border), (unsigned)GetGValue(off_border), (unsigned)GetBValue(off_border),
+                         (unsigned)GetRValue(on_fill), (unsigned)GetGValue(on_fill), (unsigned)GetBValue(on_fill),
+                         (unsigned)GetRValue(on_border), (unsigned)GetGValue(on_border), (unsigned)GetBValue(on_border),
+                         fill_delta, border_delta);
+        write_test_message_to_stdout(report);
+
+        if (cases[i].bright_when_on) {
+            if (fill_delta < 48) {
+                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on fill is not clearly brighter than the toggled-off fill.");
+                goto cleanup;
+            }
+            if (border_delta < 200) {
+                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on outline is not clearly brighter than the toggled-off outline.");
+                goto cleanup;
+            }
+        } else if (on_fill != g_commit_button_toggle_active_color || on_border != g_commit_button_project_on_border_color) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: Whole Project changed its existing toggled-on tone.");
+            goto cleanup;
+        }
+    }
+
+    ok = TRUE;
+
+cleanup:
+    DestroyWindow(host);
+    return ok;
+}
+
 static BOOL test_unquote_git_status_paths(void) {
     wchar_t output[512];
 
@@ -5350,6 +5524,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_commit_toggle_button_click_notifications()) {
+        return report_test_failure();
+    }
+    if (!test_commit_toggle_on_state_brightness()) {
         return report_test_failure();
     }
     if (!test_unquote_git_status_paths()) {
@@ -6836,7 +7013,9 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 RECT author_rect = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, rr.top, min(client.right - 8, content_left + total_width - 8), rr.bottom };
                 SetTextColor(dc, g_commit_muted_text_color);
                 draw_log_ref_pills(state, dc, entry->refs, &message_rect);
-                SetTextColor(dc, g_commit_primary_text_color);
+                SetTextColor(dc, log_commit_is_current_branch_tip(state, entry)
+                    ? g_commit_tip_subject_color
+                    : g_commit_primary_text_color);
                 SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                 DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
