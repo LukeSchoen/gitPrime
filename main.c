@@ -5435,6 +5435,8 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         COLORREF off_border;
         COLORREF on_fill;
         COLORREF on_border;
+        COLORREF hover_fill;
+        COLORREF focused_fill;
         int fill_delta;
         int border_delta;
         int sample_y;
@@ -5452,9 +5454,15 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         off_border = sample_commit_toggle_pixel(button, BST_UNCHECKED, 1, sample_y);
         on_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
         on_border = sample_commit_toggle_pixel(button, BST_CHECKED, 1, sample_y);
+        SetPropW(button, L"gitPrimeNightHover", (HANDLE)1);
+        hover_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
+        RemovePropW(button, L"gitPrimeNightHover");
+        SetFocus(button);
+        focused_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
         DestroyWindow(button);
 
-        if (off_fill == CLR_INVALID || off_border == CLR_INVALID || on_fill == CLR_INVALID || on_border == CLR_INVALID) {
+        if (off_fill == CLR_INVALID || off_border == CLR_INVALID || on_fill == CLR_INVALID || on_border == CLR_INVALID
+            || hover_fill == CLR_INVALID || focused_fill == CLR_INVALID) {
             StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: unable to sample rendered button pixels.");
             goto cleanup;
         }
@@ -5463,13 +5471,15 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         border_delta = toggle_color_brightness(on_border) - toggle_color_brightness(off_border);
 
         StringCchPrintfW(report, ARRAYSIZE(report),
-                         L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d)\n",
+                         L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d) hover fill %u/%u/%u focus fill %u/%u/%u\n",
                          cases[i].label,
                          (unsigned)GetRValue(off_fill), (unsigned)GetGValue(off_fill), (unsigned)GetBValue(off_fill),
                          (unsigned)GetRValue(off_border), (unsigned)GetGValue(off_border), (unsigned)GetBValue(off_border),
                          (unsigned)GetRValue(on_fill), (unsigned)GetGValue(on_fill), (unsigned)GetBValue(on_fill),
                          (unsigned)GetRValue(on_border), (unsigned)GetGValue(on_border), (unsigned)GetBValue(on_border),
-                         fill_delta, border_delta);
+                         fill_delta, border_delta,
+                         (unsigned)GetRValue(hover_fill), (unsigned)GetGValue(hover_fill), (unsigned)GetBValue(hover_fill),
+                         (unsigned)GetRValue(focused_fill), (unsigned)GetGValue(focused_fill), (unsigned)GetBValue(focused_fill));
         write_test_message_to_stdout(report);
 
         if (cases[i].bright_when_on) {
@@ -5479,6 +5489,10 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
             }
             if (border_delta < 200) {
                 StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on outline is not clearly brighter than the toggled-off outline.");
+                goto cleanup;
+            }
+            if (hover_fill != on_fill) {
+                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: hovering a toggled-on toggle dulled its fill.");
                 goto cleanup;
             }
         } else if (on_fill != g_commit_button_toggle_active_color || on_border != g_commit_button_project_on_border_color) {
