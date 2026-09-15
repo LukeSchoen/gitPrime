@@ -1013,6 +1013,13 @@ static COLORREF night_button_surface(HWND hwnd, COLORREF idle, BOOL disabled) {
     return idle;
 }
 
+/* Commit toggles carry their own on/off fill, so a lingering focus shade would read as "still on". */
+static COLORREF night_toggle_surface(HWND hwnd, COLORREF idle, BOOL disabled) {
+    if (disabled) return NIGHT_SURFACE;
+    if (GetPropW(hwnd, L"gitPrimeNightHover")) return NIGHT_HOVER;
+    return idle;
+}
+
 static BOOL CALLBACK apply_ui_font_to_child(HWND hwnd, LPARAM l_param) {
     HFONT font = (HFONT)l_param;
     wchar_t class_name[64];
@@ -2431,9 +2438,9 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
         text_color = g_commit_button_text_disabled_color;
     }
 
-    bg_color = night_button_surface(hwnd, bg_color, disabled);
+    bg_color = night_toggle_surface(hwnd, bg_color, disabled);
     if (!disabled && checked && bright_on) {
-        /* Focus and hover sit darker than the on fill and would dull the toggled-on tone. */
+        /* Hover sits darker than the on fill and would dull the toggled-on tone. */
         bg_color = g_commit_button_toggle_on_color;
     }
     if (disabled) border_color = bg_color;
@@ -5437,6 +5444,8 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         COLORREF on_border;
         COLORREF hover_fill;
         COLORREF focused_fill;
+        COLORREF focused_off_fill;
+        BOOL focus_applied;
         int fill_delta;
         int border_delta;
         int sample_y;
@@ -5458,11 +5467,13 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         hover_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
         RemovePropW(button, L"gitPrimeNightHover");
         SetFocus(button);
+        focus_applied = (GetFocus() == button);
+        focused_off_fill = sample_commit_toggle_pixel(button, BST_UNCHECKED, 4, sample_y);
         focused_fill = sample_commit_toggle_pixel(button, BST_CHECKED, 4, sample_y);
         DestroyWindow(button);
 
         if (off_fill == CLR_INVALID || off_border == CLR_INVALID || on_fill == CLR_INVALID || on_border == CLR_INVALID
-            || hover_fill == CLR_INVALID || focused_fill == CLR_INVALID) {
+            || hover_fill == CLR_INVALID || focused_fill == CLR_INVALID || focused_off_fill == CLR_INVALID) {
             StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: unable to sample rendered button pixels.");
             goto cleanup;
         }
@@ -5471,7 +5482,7 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
         border_delta = toggle_color_brightness(on_border) - toggle_color_brightness(off_border);
 
         StringCchPrintfW(report, ARRAYSIZE(report),
-                         L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d) hover fill %u/%u/%u focus fill %u/%u/%u\n",
+                         L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d) hover-on fill %u/%u/%u focus-on fill %u/%u/%u focus-off fill %u/%u/%u focus applied %d\n",
                          cases[i].label,
                          (unsigned)GetRValue(off_fill), (unsigned)GetGValue(off_fill), (unsigned)GetBValue(off_fill),
                          (unsigned)GetRValue(off_border), (unsigned)GetGValue(off_border), (unsigned)GetBValue(off_border),
@@ -5479,8 +5490,19 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
                          (unsigned)GetRValue(on_border), (unsigned)GetGValue(on_border), (unsigned)GetBValue(on_border),
                          fill_delta, border_delta,
                          (unsigned)GetRValue(hover_fill), (unsigned)GetGValue(hover_fill), (unsigned)GetBValue(hover_fill),
-                         (unsigned)GetRValue(focused_fill), (unsigned)GetGValue(focused_fill), (unsigned)GetBValue(focused_fill));
+                         (unsigned)GetRValue(focused_fill), (unsigned)GetGValue(focused_fill), (unsigned)GetBValue(focused_fill),
+                         (unsigned)GetRValue(focused_off_fill), (unsigned)GetGValue(focused_off_fill), (unsigned)GetBValue(focused_off_fill),
+                         focus_applied ? 1 : 0);
         write_test_message_to_stdout(report);
+
+        if (!focus_applied) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: unable to give the test toggle keyboard focus.");
+            goto cleanup;
+        }
+        if (focused_off_fill != off_fill) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: a focused, toggled-off toggle kept a brighter fill than its idle tone.");
+            goto cleanup;
+        }
 
         if (cases[i].bright_when_on) {
             if (fill_delta < 48) {
@@ -5493,6 +5515,10 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
             }
             if (hover_fill != on_fill) {
                 StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: hovering a toggled-on toggle dulled its fill.");
+                goto cleanup;
+            }
+            if (focused_fill != on_fill) {
+                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: focusing a toggled-on toggle dulled its fill.");
                 goto cleanup;
             }
         } else if (on_fill != g_commit_button_toggle_active_color || on_border != g_commit_button_project_on_border_color) {
