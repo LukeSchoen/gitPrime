@@ -519,7 +519,7 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
 #define NIGHT_SELECTED RGB(38, 38, 38)
 #define NIGHT_SEPARATOR RGB(29, 29, 29)
 #define NIGHT_BORDER RGB(36, 36, 36)
-/* Checked commit toggles (New Branch / Amend Last) read brighter than the shared selected surface. */
+/* Checked commit toggles (New Branch / Amend Last / Whole Project) read brighter than the shared selected surface. */
 #define NIGHT_TOGGLE_ON RGB(58, 58, 58)
 #define NIGHT_TOGGLE_ON_BORDER RGB(124, 124, 124)
 #define NIGHT_PRIMARY RGB(176, 176, 176)
@@ -571,8 +571,6 @@ static COLORREF g_commit_button_toggle_on_border_color = NIGHT_TOGGLE_ON_BORDER;
 static COLORREF g_commit_button_toggle_on_text_color = NIGHT_TEXT;
 static COLORREF g_commit_button_toggle_normal_color = NIGHT_RAISED;
 static COLORREF g_commit_button_project_off_color = NIGHT_RAISED;
-static COLORREF g_commit_button_project_on_color = NIGHT_SELECTED;
-static COLORREF g_commit_button_project_on_border_color = NIGHT_BORDER;
 static COLORREF g_commit_button_project_off_border_color = NIGHT_BORDER;
 static COLORREF g_commit_button_default_disabled_color = NIGHT_SURFACE;
 static COLORREF g_commit_button_default_pressed_color = NIGHT_SELECTED;
@@ -2363,15 +2361,20 @@ static void draw_whole_project_button(const DRAWITEMSTRUCT* dis) {
 
     checked = (SendMessageW(dis->hwndItem, BM_GETCHECK, 0, 0) == BST_CHECKED);
     disabled = ((dis->itemState & ODS_DISABLED) != 0);
-    bg_color = checked ? g_commit_button_project_on_color : g_commit_button_project_off_color;
-    border_color = checked ? g_commit_button_project_on_border_color : g_commit_button_project_off_border_color;
-    text_color = disabled ? g_commit_button_text_disabled_color : g_commit_button_text_normal_color;
+    /* Whole Project shares the checked New Branch / Amend Last tone: brighter fill and outline. */
+    bg_color = checked ? g_commit_button_toggle_on_color : g_commit_button_project_off_color;
+    border_color = checked ? g_commit_button_toggle_on_border_color : g_commit_button_project_off_border_color;
+    text_color = disabled ? g_commit_button_text_disabled_color : (checked ? g_commit_button_toggle_on_text_color : g_commit_button_text_normal_color);
     if (disabled) {
         bg_color = g_commit_button_toggle_disabled_color;
         border_color = g_commit_group_border_color;
     }
 
     bg_color = night_button_surface(dis->hwndItem, bg_color, disabled);
+    if (!disabled && checked) {
+        /* Hover sits darker than the on fill and would dull the toggled-on tone. */
+        bg_color = g_commit_button_toggle_on_color;
+    }
     if (disabled) border_color = bg_color;
     rc = dis->rcItem;
     FillRect(dis->hDC, &rc, g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1));
@@ -2409,8 +2412,6 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
     RECT rc;
     RECT text_rect;
     wchar_t text[128];
-    int control_id;
-    BOOL bright_on;
     BOOL checked;
     BOOL disabled;
     COLORREF bg_color;
@@ -2424,18 +2425,17 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
     HGDIOBJ old_font = NULL;
 
     GetClientRect(hwnd, &rc);
-    control_id = GetDlgCtrlID(hwnd);
-    /* New Branch and Amend Last advertise their on state with a brighter fill and outline. */
-    bright_on = (control_id == IDC_COMMIT_NEW_BRANCH_ON || control_id == IDC_COMMIT_AMEND_ON);
     checked = (SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED);
     disabled = !IsWindowEnabled(hwnd);
-    if (checked && bright_on) {
+    /* Every commit toggle (New Branch / Amend Last / Whole Project) advertises its on state
+       with a brighter fill and outline than the shared selected surface. */
+    if (checked) {
         bg_color = g_commit_button_toggle_on_color;
         border_color = g_commit_button_toggle_on_border_color;
         text_color = g_commit_button_toggle_on_text_color;
     } else {
-        bg_color = checked ? g_commit_button_toggle_active_color : g_commit_button_toggle_normal_color;
-        border_color = checked ? g_commit_button_project_on_border_color : g_commit_button_project_off_border_color;
+        bg_color = g_commit_button_toggle_normal_color;
+        border_color = g_commit_button_project_off_border_color;
         text_color = g_commit_button_text_normal_color;
     }
     if (disabled) {
@@ -2445,7 +2445,7 @@ static void draw_commit_toggle_button(HWND hwnd, HDC dc) {
     }
 
     bg_color = night_toggle_surface(hwnd, bg_color, disabled);
-    if (!disabled && checked && bright_on) {
+    if (!disabled && checked) {
         /* Hover sits darker than the on fill and would dull the toggled-on tone. */
         bg_color = g_commit_button_toggle_on_color;
     }
@@ -5409,12 +5409,11 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
     typedef struct {
         int control_id;
         const wchar_t* label;
-        BOOL bright_when_on;
     } ToggleBrightnessCase;
     static const ToggleBrightnessCase cases[] = {
-        { IDC_COMMIT_NEW_BRANCH_ON, L"New Branch", TRUE },
-        { IDC_COMMIT_AMEND_ON, L"Amend Last", TRUE },
-        { IDC_COMMIT_SHOW_PROJECT_ON, L"Whole Project", FALSE }
+        { IDC_COMMIT_NEW_BRANCH_ON, L"New Branch" },
+        { IDC_COMMIT_AMEND_ON, L"Amend Last" },
+        { IDC_COMMIT_SHOW_PROJECT_ON, L"Whole Project" }
     };
     wchar_t report[512];
     WNDCLASSW wc;
@@ -5510,25 +5509,20 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
             goto cleanup;
         }
 
-        if (cases[i].bright_when_on) {
-            if (fill_delta < 48) {
-                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on fill is not clearly brighter than the toggled-off fill.");
-                goto cleanup;
-            }
-            if (border_delta < 200) {
-                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on outline is not clearly brighter than the toggled-off outline.");
-                goto cleanup;
-            }
-            if (hover_fill != on_fill) {
-                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: hovering a toggled-on toggle dulled its fill.");
-                goto cleanup;
-            }
-            if (focused_fill != on_fill) {
-                StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: focusing a toggled-on toggle dulled its fill.");
-                goto cleanup;
-            }
-        } else if (on_fill != g_commit_button_toggle_active_color || on_border != g_commit_button_project_on_border_color) {
-            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: Whole Project changed its existing toggled-on tone.");
+        if (fill_delta < 48) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on fill is not clearly brighter than the toggled-off fill.");
+            goto cleanup;
+        }
+        if (border_delta < 200) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: toggled-on outline is not clearly brighter than the toggled-off outline.");
+            goto cleanup;
+        }
+        if (hover_fill != on_fill) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: hovering a toggled-on toggle dulled its fill.");
+            goto cleanup;
+        }
+        if (focused_fill != on_fill) {
+            StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Commit toggle brightness test: focusing a toggled-on toggle dulled its fill.");
             goto cleanup;
         }
     }
