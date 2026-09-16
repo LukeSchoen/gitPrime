@@ -526,6 +526,8 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
 #define NIGHT_BRIGHT RGB(255, 255, 255)
 #define NIGHT_TEXT RGB(140, 140, 140)
 #define NIGHT_HEADING RGB(148, 148, 148)
+/* Show Log messages step down from the current-branch tip, which stays the brightest row. */
+#define NIGHT_LOG_MESSAGE RGB(140, 140, 140)
 #define NIGHT_SECONDARY RGB(94, 94, 94)
 #define NIGHT_DIM RGB(66, 66, 66)
 #define NIGHT_GRAPH RGB(65, 77, 68)
@@ -604,6 +606,7 @@ static COLORREF g_changes_size_unit_color = RGB(156, 156, 156);
 static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
 /* The commit carrying the current-branch pill is the Show Log headline row. */
 static COLORREF g_commit_tip_subject_color = NIGHT_BRIGHT;
+static COLORREF g_log_message_text_color = NIGHT_LOG_MESSAGE;
 static const COLORREF g_log_lane_colors[] = {
     NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
     RGB(68, 76, 69), RGB(59, 68, 62), RGB(72, 81, 73), RGB(62, 74, 66)
@@ -683,6 +686,9 @@ static int show_commit_window_owned(const wchar_t* path, HWND owner);
 static int show_commit_here_window(void);
 static void open_selected_commit_file_diff(CommitWindowState* state, int index);
 static void handle_log_global_hotkey(HWND target, WPARAM key);
+static void build_repo_window_title(const wchar_t* repo_root, const wchar_t* page, wchar_t* output, size_t output_count);
+static COLORREF log_entry_message_color(LogWindowState* state, const CommitEntry* entry);
+static BOOL apply_creation_window_title(HWND hwnd, LPARAM l_param);
 static int parse_commit_stat_cell(const wchar_t* text);
 static int __cdecl commit_status_entry_compare_qsort(const void* left_ptr, const void* right_ptr);
 static void render_commit_entries(
@@ -5355,7 +5361,7 @@ static BOOL test_commit_toggle_button_click_notifications(void) {
     return TRUE;
 }
 
-static int toggle_color_brightness(COLORREF color) {
+static int color_brightness(COLORREF color) {
     return (int)GetRValue(color) + (int)GetGValue(color) + (int)GetBValue(color);
 }
 
@@ -5478,8 +5484,8 @@ static BOOL test_commit_toggle_on_state_brightness(void) {
             goto cleanup;
         }
 
-        fill_delta = toggle_color_brightness(on_fill) - toggle_color_brightness(off_fill);
-        border_delta = toggle_color_brightness(on_border) - toggle_color_brightness(off_border);
+        fill_delta = color_brightness(on_fill) - color_brightness(off_fill);
+        border_delta = color_brightness(on_border) - color_brightness(off_border);
 
         StringCchPrintfW(report, ARRAYSIZE(report),
                          L"Toggle render: %s off fill %u/%u/%u border %u/%u/%u -> on fill %u/%u/%u border %u/%u/%u (fill +%d, border +%d) hover-on fill %u/%u/%u focus-on fill %u/%u/%u focus-off fill %u/%u/%u focus applied %d\n",
@@ -5534,6 +5540,129 @@ cleanup:
     return ok;
 }
 
+static BOOL test_log_message_text_tone(void) {
+    LogWindowState state;
+    CommitEntry tip;
+    CommitEntry other;
+    int tip_brightness;
+    int other_brightness;
+    int previous_brightness;
+
+    ZeroMemory(&state, sizeof(state));
+    ZeroMemory(&tip, sizeof(tip));
+    ZeroMemory(&other, sizeof(other));
+    StringCchCopyW(state.current_branch, ARRAYSIZE(state.current_branch), L"main");
+    StringCchCopyW(tip.refs, ARRAYSIZE(tip.refs), L"HEAD -> main, origin/main");
+    StringCchCopyW(other.refs, ARRAYSIZE(other.refs), L"origin/feature");
+
+    if (log_entry_message_color(&state, &tip) != g_commit_tip_subject_color) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log message tone test: current-branch tip lost its bright message tone.");
+        return FALSE;
+    }
+    if (log_entry_message_color(&state, &other) != g_log_message_text_color) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log message tone test: non-tip message did not use the dimmed tone.");
+        return FALSE;
+    }
+
+    tip_brightness = color_brightness(g_commit_tip_subject_color);
+    other_brightness = color_brightness(g_log_message_text_color);
+    previous_brightness = color_brightness(NIGHT_PRIMARY);
+    if (other_brightness >= previous_brightness) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log message tone test: message tone was not dimmed below the previous primary tone.");
+        return FALSE;
+    }
+    if (other_brightness >= tip_brightness) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log message tone test: message tone is not dimmer than the brightened current-branch tip.");
+        return FALSE;
+    }
+
+    {
+        wchar_t report[256];
+        StringCchPrintfW(report, ARRAYSIZE(report),
+                         L"Log message tone: tip %u/%u/%u, other %u/%u/%u (previous %u/%u/%u)\n",
+                         (unsigned)GetRValue(g_commit_tip_subject_color), (unsigned)GetGValue(g_commit_tip_subject_color), (unsigned)GetBValue(g_commit_tip_subject_color),
+                         (unsigned)GetRValue(g_log_message_text_color), (unsigned)GetGValue(g_log_message_text_color), (unsigned)GetBValue(g_log_message_text_color),
+                         (unsigned)GetRValue(NIGHT_PRIMARY), (unsigned)GetGValue(NIGHT_PRIMARY), (unsigned)GetBValue(NIGHT_PRIMARY));
+        write_test_message_to_stdout(report);
+    }
+    return TRUE;
+}
+
+static BOOL test_repo_window_titles(void) {
+    struct {
+        const wchar_t* repo_root;
+        const wchar_t* page;
+        const wchar_t* expected;
+    } cases[] = {
+        { L"C:\\Luke\\Src\\OC", L"Log", L"OC - Log" },
+        { L"C:\\Luke\\Src\\OC", L"Commit", L"OC - Commit" },
+        { L"C:\\Luke\\Src\\OC\\", L"Log", L"OC - Log" },
+        { L"C:\\Luke\\Src\\OC\\Nested", L"Log", L"Nested - Log" }
+    };
+    wchar_t title[MAX_PATH + 32];
+    size_t i;
+
+    for (i = 0; i < ARRAYSIZE(cases); ++i) {
+        title[0] = L'\0';
+        build_repo_window_title(cases[i].repo_root, cases[i].page, title, ARRAYSIZE(title));
+        if (wcscmp(title, cases[i].expected) != 0) {
+            StringCchPrintfW(g_test_failure_message, ARRAYSIZE(g_test_failure_message),
+                             L"Window title test: expected '%s' for '%s' but got '%s'.",
+                             cases[i].expected, cases[i].repo_root, title);
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static LRESULT CALLBACK creation_title_test_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param) {
+    if (message == WM_NCCREATE) {
+        return apply_creation_window_title(hwnd, l_param);
+    }
+    return DefWindowProcW(hwnd, message, w_param, l_param);
+}
+
+static BOOL test_window_caption_from_creation(void) {
+    WNDCLASSW wc;
+    HWND hwnd;
+    wchar_t title[MAX_PATH + 32];
+    wchar_t actual[256];
+    wchar_t report[512];
+
+    title[0] = L'\0';
+    build_repo_window_title(L"C:\\Luke\\Src\\OC", L"Log", title, ARRAYSIZE(title));
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = creation_title_test_proc;
+    wc.hInstance = g_instance;
+    wc.lpszClassName = L"gitPrimeCreationTitleTest";
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Window caption test: failed to register the test class.");
+        return FALSE;
+    }
+
+    hwnd = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 300, 200, NULL, NULL, g_instance, NULL);
+    if (!hwnd) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Window caption test: failed to create the test window.");
+        return FALSE;
+    }
+
+    actual[0] = L'\0';
+    GetWindowTextW(hwnd, actual, ARRAYSIZE(actual));
+    DestroyWindow(hwnd);
+
+    if (wcscmp(actual, title) != 0) {
+        StringCchPrintfW(g_test_failure_message, ARRAYSIZE(g_test_failure_message),
+                         L"Window caption test: requested '%s' but the frame reported '%s'.", title, actual);
+        return FALSE;
+    }
+
+    StringCchPrintfW(report, ARRAYSIZE(report), L"Window caption: frame reports '%s'\n", actual);
+    write_test_message_to_stdout(report);
+    return TRUE;
+}
+
 static BOOL test_unquote_git_status_paths(void) {
     wchar_t output[512];
 
@@ -5567,6 +5696,15 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_commit_toggle_on_state_brightness()) {
+        return report_test_failure();
+    }
+    if (!test_log_message_text_tone()) {
+        return report_test_failure();
+    }
+    if (!test_repo_window_titles()) {
+        return report_test_failure();
+    }
+    if (!test_window_caption_from_creation()) {
         return report_test_failure();
     }
     if (!test_unquote_git_status_paths()) {
@@ -6786,6 +6924,11 @@ static BOOL log_commit_is_current_branch_tip(LogWindowState* state, const Commit
     return FALSE;
 }
 
+/* Show Log subjects: the current-branch tip keeps its bright tone, every other message steps down. */
+static COLORREF log_entry_message_color(LogWindowState* state, const CommitEntry* entry) {
+    return log_commit_is_current_branch_tip(state, entry) ? g_commit_tip_subject_color : g_log_message_text_color;
+}
+
 static BOOL normalize_log_ref_label(const wchar_t* ref, wchar_t* label, size_t label_count) {
     const wchar_t* normalized;
 
@@ -7053,9 +7196,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 RECT author_rect = { content_left + state->graph_width + state->message_width + state->time_width + state->date_width + 8, rr.top, min(client.right - 8, content_left + total_width - 8), rr.bottom };
                 SetTextColor(dc, g_commit_muted_text_color);
                 draw_log_ref_pills(state, dc, entry->refs, &message_rect);
-                SetTextColor(dc, log_commit_is_current_branch_tip(state, entry)
-                    ? g_commit_tip_subject_color
-                    : g_commit_primary_text_color);
+                SetTextColor(dc, log_entry_message_color(state, entry));
                 SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                 DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
@@ -8010,13 +8151,24 @@ static void layout_log_window(LogWindowState* state) {
     log_sync_scrollbar(state->list, state);
 }
 
+/* These window procs intercept WM_NCCREATE, which is where the default proc stores CREATESTRUCT's
+   caption. Without handing the title over, the frame keeps an empty caption. */
+static BOOL apply_creation_window_title(HWND hwnd, LPARAM l_param) {
+    const CREATESTRUCTW* create = (const CREATESTRUCTW*)l_param;
+
+    if (create && create->lpszName && create->lpszName[0]) {
+        SetWindowTextW(hwnd, create->lpszName);
+    }
+    return TRUE;
+}
+
 static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param) {
     LogWindowState* state = (LogWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
     switch (message) {
     case WM_NCCREATE:
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l_param)->lpCreateParams);
-        return TRUE;
+        return apply_creation_window_title(hwnd, l_param);
     case WM_CREATE: {
         ChangesHeaderColumn columns[CHV_MAX_COLUMNS] = {
             { 360, L"Path" },
@@ -8473,7 +8625,7 @@ static LRESULT CALLBACK clone_window_proc(HWND hwnd, UINT message, WPARAM w_para
     switch (message) {
     case WM_NCCREATE:
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l_param)->lpCreateParams);
-        return TRUE;
+        return apply_creation_window_title(hwnd, l_param);
     case WM_CREATE:
         state = (CloneWindowState*)((CREATESTRUCTW*)l_param)->lpCreateParams;
         state->hwnd = hwnd;
@@ -12381,7 +12533,7 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
     switch (message) {
     case WM_NCCREATE:
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l_param)->lpCreateParams);
-        return TRUE;
+        return apply_creation_window_title(hwnd, l_param);
     case WM_CREATE:
     {
         state = (CommitWindowState*)((CREATESTRUCTW*)l_param)->lpCreateParams;
@@ -12909,6 +13061,24 @@ static int show_clone_window(const wchar_t* path) {
     return run_window_loop();
 }
 
+/* Window titles read "<repository folder> - Commit" and "<repository folder> - Log". */
+static void build_repo_window_title(const wchar_t* repo_root, const wchar_t* page, wchar_t* output, size_t output_count) {
+    wchar_t name[MAX_PATH];
+    const wchar_t* folder;
+
+    if (!output || output_count == 0) {
+        return;
+    }
+
+    StringCchCopyW(name, ARRAYSIZE(name), repo_root ? repo_root : L"");
+    normalize_directory(name);
+    folder = PathFindFileNameW(name);
+    if (!folder || !folder[0]) {
+        folder = name;
+    }
+    StringCchPrintfW(output, output_count, L"%s - %s", folder, page ? page : L"");
+}
+
 static int show_log_window(const wchar_t* path) {
     WNDCLASSW wc;
     WNDCLASSW header_wc;
@@ -12916,6 +13086,7 @@ static int show_log_window(const wchar_t* path) {
     HWND hwnd;
     LogWindowState* state;
     wchar_t repo_root[MAX_PATH];
+    wchar_t title[MAX_PATH + 32];
 
     if (!resolve_repo_root(path, repo_root, ARRAYSIZE(repo_root))) {
         show_error_message(NULL, L"Show Log", L"Selected path is not inside a git repository.");
@@ -12929,6 +13100,7 @@ static int show_log_window(const wchar_t* path) {
     }
 
     StringCchCopyW(state->repo_path, ARRAYSIZE(state->repo_path), repo_root);
+    build_repo_window_title(repo_root, L"Log", title, ARRAYSIZE(title));
 
     ZeroMemory(&wc, sizeof(wc));
     ZeroMemory(&header_wc, sizeof(header_wc));
@@ -12954,7 +13126,7 @@ static int show_log_window(const wchar_t* path) {
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
 
-    hwnd = CreateWindowExW(0, wc.lpszClassName, L"gitPrime Show Log", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720, NULL, NULL, g_instance, state);
+    hwnd = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720, NULL, NULL, g_instance, state);
     if (!hwnd) {
         free(state);
         show_error_message(NULL, APP_TITLE, L"Unable to create the log window.");
@@ -13017,8 +13189,6 @@ static int show_commit_window_owned(const wchar_t* path, HWND owner) {
     CommitWindowState* state;
     wchar_t repo_root[MAX_PATH];
     wchar_t title[MAX_PATH + 32];
-    wchar_t repo_name[MAX_PATH];
-    wchar_t repo_copy[MAX_PATH];
 
     if (!resolve_repo_root(path, repo_root, ARRAYSIZE(repo_root))) {
         show_error_message(NULL, L"Commit", L"Selected path is not inside a git repository.");
@@ -13035,13 +13205,7 @@ static int show_commit_window_owned(const wchar_t* path, HWND owner) {
     StringCchCopyW(state->initial_path, ARRAYSIZE(state->initial_path), path);
     state->selection_anchor = -1;
     build_scope_prefix(repo_root, path, state->scope_prefix, ARRAYSIZE(state->scope_prefix));
-    StringCchCopyW(repo_copy, ARRAYSIZE(repo_copy), repo_root);
-    normalize_directory(repo_copy);
-    StringCchCopyW(repo_name, ARRAYSIZE(repo_name), PathFindFileNameW(repo_copy));
-    if (!repo_name[0]) {
-        StringCchCopyW(repo_name, ARRAYSIZE(repo_name), repo_copy);
-    }
-    StringCchPrintfW(title, ARRAYSIZE(title), L"%s - commit - gitPrime", repo_name);
+    build_repo_window_title(repo_root, L"Commit", title, ARRAYSIZE(title));
     append_commit_timing_log(L"show commit window begin");
 
     ZeroMemory(&wc, sizeof(wc));
