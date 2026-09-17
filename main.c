@@ -595,7 +595,7 @@ static COLORREF g_lines_add_color = NIGHT_ADD;
 static COLORREF g_lines_del_color = NIGHT_DELETE;
 
 /* The changes grid is the commit window's primary decision surface. */
-static COLORREF g_changes_header_text_color = RGB(205, 205, 205);
+static COLORREF g_changes_header_text_color = RGB(168, 168, 168);
 static COLORREF g_changes_path_text_color = RGB(224, 224, 224);
 static COLORREF g_changes_detail_text_color = RGB(185, 185, 185);
 static COLORREF g_changes_add_color = RGB(125, 211, 142);
