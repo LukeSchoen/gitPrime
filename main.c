@@ -342,6 +342,8 @@ typedef struct CommitWindowState {
     POINT drag_select_end;
     int horizontal_scroll;
     int message_height;
+    /* 0 means the default row height; the log window asks for tighter rows. */
+    int view_row_height;
     BOOL splitter_drag_active;
     int splitter_origin_y;
     int splitter_origin_value;
@@ -605,6 +607,8 @@ static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
 /* The commit carrying the current-branch pill is the Show Log headline row. */
 static COLORREF g_commit_tip_subject_color = NIGHT_BRIGHT;
 static COLORREF g_log_message_text_color = NIGHT_LOG_MESSAGE;
+/* The day number is the log date column's primary scanning cue. */
+static COLORREF g_log_date_day_text_color = NIGHT_PRIMARY;
 static const COLORREF g_log_lane_colors[] = {
     NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
     RGB(68, 76, 69), RGB(59, 68, 62), RGB(72, 81, 73), RGB(62, 74, 66)
@@ -686,6 +690,7 @@ static void open_selected_commit_file_diff(CommitWindowState* state, int index);
 static void handle_log_global_hotkey(HWND target, WPARAM key);
 static void build_repo_window_title(const wchar_t* repo_root, const wchar_t* page, wchar_t* output, size_t output_count);
 static COLORREF log_entry_message_color(LogWindowState* state, const CommitEntry* entry);
+static void format_log_date_day_month_year(const wchar_t* field_date, wchar_t* out, size_t out_count);
 static BOOL apply_creation_window_title(HWND hwnd, LPARAM l_param);
 static int parse_commit_stat_cell(const wchar_t* text);
 static int __cdecl commit_status_entry_compare_qsort(const void* left_ptr, const void* right_ptr);
@@ -1261,8 +1266,13 @@ static LRESULT CALLBACK commit_changes_header_proc(HWND hwnd, UINT message, WPAR
     return DefWindowProcW(hwnd, message, w_param, l_param);
 }
 
-static int commit_changes_row_height(void) {
-    return 30;
+#define COMMIT_CHANGES_DEFAULT_ROW_HEIGHT 30
+
+static int commit_changes_row_height(CommitWindowState* state) {
+    if (state && state->view_row_height > 0) {
+        return state->view_row_height;
+    }
+    return COMMIT_CHANGES_DEFAULT_ROW_HEIGHT;
 }
 
 static BOOL commit_row_hidden_by_collapse(CommitWindowState* state, int index) {
@@ -1370,7 +1380,7 @@ static void commit_changes_view_ensure_row_visible(HWND hwnd, CommitWindowState*
     if (visible_row < 0) {
         return;
     }
-    row_h = commit_changes_row_height();
+    row_h = commit_changes_row_height(state);
     GetClientRect(hwnd, &client);
     scroll = GetScrollPos(hwnd, SB_VERT);
     top = visible_row * row_h;
@@ -1404,7 +1414,7 @@ static void commit_changes_view_apply_drag_selection(CommitWindowState* state, H
         return;
     }
 
-    row_h = commit_changes_row_height();
+    row_h = commit_changes_row_height(state);
     scroll = GetScrollPos(hwnd, SB_VERT);
     top = min(state->drag_select_start.y, state->drag_select_end.y);
     bottom = max(state->drag_select_start.y, state->drag_select_end.y);
@@ -1542,7 +1552,7 @@ static int commit_changes_view_hit_row(HWND hwnd, int y) {
     CommitWindowState* state = (CommitWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     int top = 0;
     int scroll = GetScrollPos(hwnd, SB_VERT);
-    int visible_row = (y + scroll - top) / commit_changes_row_height();
+    int visible_row = (y + scroll - top) / commit_changes_row_height(state);
     return commit_visible_to_actual_row(state, visible_row);
 }
 
@@ -1562,7 +1572,7 @@ static void commit_changes_view_invalidate_actual_row(HWND hwnd, CommitWindowSta
         return;
     }
 
-    row_h = commit_changes_row_height();
+    row_h = commit_changes_row_height(state);
     scroll = GetScrollPos(hwnd, SB_VERT);
     GetClientRect(hwnd, &client);
     row_rect.left = client.left;
@@ -1583,7 +1593,7 @@ static void commit_changes_view_invalidate_selection_change(HWND hwnd, CommitWin
 
 static int commit_changes_view_sync_scrollbar(HWND hwnd, CommitWindowState* state) {
     RECT client;
-    int row_h = commit_changes_row_height();
+    int row_h = commit_changes_row_height(state);
     int content_height;
     int content_width;
     int client_height;
@@ -1669,7 +1679,7 @@ static BOOL commit_row_is_placeholder(const CommitListRow* row) {
 
 static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC dc) {
     RECT client;
-    int row_h = commit_changes_row_height();
+    int row_h = commit_changes_row_height(state);
     int i;
     int y;
     int scroll;
@@ -1706,7 +1716,8 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                     int left_padding = 6 + (row->tree_depth * 14);
                     int box_size = commit_row_checkbox_size(row);
                     int box_top = y + ((row_h - box_size) / 2);
-                    int icon_size = 24;
+                    /* Keep the shell icon clear of the row edges when rows are tight. */
+                    int icon_size = max(16, min(24, row_h - 6));
                     int icon_left;
                     RECT box = { x + left_padding, box_top, x + left_padding + box_size, box_top + box_size };
                     BOOL show_checkbox = !state->read_only_history && (row->is_folder_row || (commit_item_path_param(state, i) != NULL));
@@ -2055,7 +2066,7 @@ static LRESULT CALLBACK commit_changes_view_proc(HWND hwnd, UINT message, WPARAM
         return 0;
     case WM_MOUSEWHEEL:
     {
-        int scroll = GetScrollPos(hwnd, SB_VERT) - (GET_WHEEL_DELTA_WPARAM(w_param) / 120) * (commit_changes_row_height() * 3);
+        int scroll = GetScrollPos(hwnd, SB_VERT) - (GET_WHEEL_DELTA_WPARAM(w_param) / 120) * (commit_changes_row_height(state) * 3);
         int max_scroll = commit_changes_view_sync_scrollbar(hwnd, state);
         if (scroll < 0) scroll = 0;
         if (scroll > max_scroll) scroll = max_scroll;
@@ -2068,7 +2079,7 @@ static LRESULT CALLBACK commit_changes_view_proc(HWND hwnd, UINT message, WPARAM
         if (state) {
             SCROLLINFO si;
             int scroll;
-            int line = commit_changes_row_height();
+            int line = commit_changes_row_height(state);
             int page;
             int max_scroll = commit_changes_view_sync_scrollbar(hwnd, state);
             ZeroMemory(&si, sizeof(si));
@@ -5582,6 +5593,21 @@ static BOOL test_log_message_text_tone(void) {
     return TRUE;
 }
 
+static BOOL test_log_date_field(void) {
+    wchar_t formatted[32];
+
+    format_log_date_day_month_year(L"2026-09-17", formatted, ARRAYSIZE(formatted));
+    if (wcscmp(formatted, L"17-09-2026") != 0) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log date test: date was not formatted as day-month-year.");
+        return FALSE;
+    }
+    if (color_brightness(g_log_date_day_text_color) <= color_brightness(g_commit_tertiary_text_color)) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log date test: the day number is not brighter than the rest of the date.");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL test_repo_window_titles(void) {
     struct {
         const wchar_t* repo_root;
@@ -5693,6 +5719,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_message_text_tone()) {
+        return report_test_failure();
+    }
+    if (!test_log_date_field()) {
         return report_test_failure();
     }
     if (!test_repo_window_titles()) {
@@ -6304,6 +6333,28 @@ static void format_log_time_ampm(const wchar_t* field_time, wchar_t* out, size_t
     StringCchPrintfW(out, out_count, L"%d:%02d %s", display_hour, minute, suffix);
 }
 
+static void format_log_date_day_month_year(const wchar_t* field_date, wchar_t* out, size_t out_count) {
+    int year;
+    int month;
+    int day;
+
+    if (!out || out_count == 0) {
+        return;
+    }
+    out[0] = L'\0';
+    if (!field_date || !field_date[0]) {
+        return;
+    }
+
+    if (swscanf(field_date, L"%4d-%2d-%2d", &year, &month, &day) == 3
+        && year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        StringCchPrintfW(out, out_count, L"%02d-%02d-%04d", day, month, year);
+        return;
+    }
+
+    StringCchCopyW(out, out_count, field_date);
+}
+
 static BOOL parse_log_output(LogWindowState* state, wchar_t* output) {
     wchar_t* line;
     wchar_t* context;
@@ -6368,7 +6419,7 @@ static BOOL parse_log_output(LogWindowState* state, wchar_t* output) {
                 }
             }
             StringCchCopyW(commits[count].author, ARRAYSIZE(commits[count].author), field_author);
-            StringCchCopyW(commits[count].date, ARRAYSIZE(commits[count].date), field_date);
+            format_log_date_day_month_year(field_date, commits[count].date, ARRAYSIZE(commits[count].date));
             format_log_time_ampm(field_time, commits[count].time, ARRAYSIZE(commits[count].time));
             StringCchCopyW(commits[count].refs, ARRAYSIZE(commits[count].refs), field_refs);
             StringCchCopyW(commits[count].subject, ARRAYSIZE(commits[count].subject), field_subject);
@@ -6484,8 +6535,12 @@ static void refresh_log_working_tree_state(LogWindowState* state) {
     }
 }
 
+/* The log history is a long, mostly single-line list, so its rows are tighter than the
+   commit window's 30px rows: same font, less vertical padding. */
+#define LOG_ROW_HEIGHT 24
+
 static int log_row_height(void) {
-    return 30;
+    return LOG_ROW_HEIGHT;
 }
 
 static int log_working_tree_row_height(void) {
@@ -7020,6 +7075,37 @@ static void draw_log_ref_pills(LogWindowState* state, HDC dc, const wchar_t* ref
     }
 }
 
+static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect) {
+    const wchar_t* rest;
+    int day_length;
+    SIZE day_size = { 0, 0 };
+    RECT day_rect;
+    RECT rest_rect;
+
+    if (!dc || !date || !rect) {
+        return;
+    }
+
+    rest = wcschr(date, L'-');
+    if (!rest || rest == date) {
+        rest_rect = *rect;
+        SetTextColor(dc, g_commit_tertiary_text_color);
+        DrawTextW(dc, date, -1, &rest_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        return;
+    }
+
+    day_length = (int)(rest - date);
+    day_rect = *rect;
+    SetTextColor(dc, g_log_date_day_text_color);
+    DrawTextW(dc, date, day_length, &day_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    GetTextExtentPoint32W(dc, date, day_length, &day_size);
+
+    rest_rect = *rect;
+    rest_rect.left += day_size.cx;
+    SetTextColor(dc, g_commit_tertiary_text_color);
+    DrawTextW(dc, rest, -1, &rest_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
 static int log_next_visible_commit_index(LogWindowState* state, int start_index) {
     int i;
 
@@ -7172,11 +7258,12 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
             }
             {
                 int x = content_left + 18 + entry->graph_lane * 18;
+                int node_y = rr.top + (row_h / 2);
                 HBRUSH circle = CreateSolidBrush(log_lane_color(entry->graph_lane));
                 HPEN circle_pen = CreatePen(PS_SOLID, 1, log_lane_color(entry->graph_lane));
                 HGDIOBJ old_brush = circle ? SelectObject(dc, circle) : NULL;
                 HGDIOBJ old_circle_pen = circle_pen ? SelectObject(dc, circle_pen) : NULL;
-                Ellipse(dc, x - 4, rr.top + 11, x + 5, rr.top + 20);
+                Ellipse(dc, x - 4, node_y - 4, x + 5, node_y + 5);
                 if (old_circle_pen) SelectObject(dc, old_circle_pen);
                 if (old_brush) SelectObject(dc, old_brush);
                 if (circle_pen) DeleteObject(circle_pen);
@@ -7197,8 +7284,8 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 SelectObject(dc, g_ui_small_font ? g_ui_small_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
                 SetTextColor(dc, blend_color(g_commit_tertiary_text_color, i == state->selected_index ? g_commit_row_selected_color : g_commit_panel_color, 60));
                 DrawTextW(dc, entry->author, -1, &author_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_log_date_text(dc, entry->date, &date_rect);
                 SetTextColor(dc, g_commit_tertiary_text_color);
-                DrawTextW(dc, entry->date, -1, &date_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 DrawTextW(dc, entry->time, -1, &time_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
 
@@ -7709,7 +7796,7 @@ static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd) {
     }
 
     GetClientRect(hwnd, &client);
-    row_h = commit_changes_row_height();
+    row_h = commit_changes_row_height(state);
     scroll = GetScrollPos(hwnd, SB_VERT);
     y = -scroll;
 
@@ -8202,6 +8289,7 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
             state->changes_state->hwnd = hwnd;
             state->changes_state->read_only_history = TRUE;
             state->changes_state->selection_anchor = -1;
+            state->changes_state->view_row_height = log_row_height();
             state->changes_state->changes_header = state->changes_header;
             state->changes_state->file_list = CreateWindowExW(0, L"gitPrimeCommitChangesView", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL, 0, 0, 0, 0, hwnd, (HMENU)IDC_LOG_CHANGES_VIEW, g_instance, state->changes_state);
         }
