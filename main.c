@@ -513,35 +513,35 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
     return find_executable_path(L"TortoiseGitMerge.exe", L"TortoiseGit\\bin\\TortoiseGitMerge.exe", output, output_count);
 }
 
-/* Shared night-theme roles: surfaces stay close; brightness follows content priority. */
-#define NIGHT_WINDOW RGB(18, 18, 18)
-#define NIGHT_SURFACE RGB(22, 22, 22)
-#define NIGHT_RAISED RGB(26, 26, 26)
-#define NIGHT_HOVER RGB(32, 32, 32)
+/* Shared night-theme roles: content surfaces sink below the page; selection stays visible. */
+#define NIGHT_WINDOW RGB(10, 10, 10)
+#define NIGHT_SURFACE RGB(0, 0, 0)
+#define NIGHT_RAISED RGB(0, 0, 0)
+#define NIGHT_HOVER RGB(6, 6, 6)
 #define NIGHT_SELECTED RGB(38, 38, 38)
-#define NIGHT_SEPARATOR RGB(29, 29, 29)
-#define NIGHT_BORDER RGB(36, 36, 36)
+#define NIGHT_SEPARATOR RGB(4, 4, 4)
+#define NIGHT_BORDER RGB(24, 24, 24)
 /* Checked commit toggles (New Branch / Amend Last / Whole Project) read brighter than the shared selected surface. */
 #define NIGHT_TOGGLE_ON RGB(58, 58, 58)
 #define NIGHT_TOGGLE_ON_BORDER RGB(124, 124, 124)
-#define NIGHT_PRIMARY RGB(176, 176, 176)
+#define NIGHT_PRIMARY RGB(160, 160, 160)
 #define NIGHT_BRIGHT RGB(255, 255, 255)
-#define NIGHT_TEXT RGB(140, 140, 140)
-#define NIGHT_HEADING RGB(148, 148, 148)
+#define NIGHT_TEXT RGB(104, 104, 104)
+#define NIGHT_HEADING RGB(112, 112, 112)
 /* Show Log messages step down from the current-branch tip, which stays the brightest row. */
-#define NIGHT_LOG_MESSAGE RGB(112, 112, 112)
+#define NIGHT_LOG_MESSAGE RGB(88, 88, 88)
 /* Show Log date days sit halfway between the primary and tertiary tones. */
-#define NIGHT_LOG_DATE_DAY RGB(121, 121, 121)
-#define NIGHT_SECONDARY RGB(94, 94, 94)
-#define NIGHT_DIM RGB(66, 66, 66)
-#define NIGHT_GRAPH RGB(65, 77, 68)
+#define NIGHT_LOG_DATE_DAY RGB(104, 104, 104)
+#define NIGHT_SECONDARY RGB(72, 72, 72)
+#define NIGHT_DIM RGB(48, 48, 48)
+#define NIGHT_GRAPH RGB(48, 57, 50)
 /* Show Log ref pills: branch tips read red, every other ref reads green. */
 #define NIGHT_BRANCH_FILL RGB(214, 42, 42)
 #define NIGHT_BRANCH_TEXT RGB(255, 246, 245)
 #define NIGHT_REF_FILL RGB(70, 206, 99)
 #define NIGHT_REF_TEXT RGB(9, 32, 15)
 /* The commit window's branch label keeps the older muted tone. */
-#define NIGHT_BRANCH_LABEL RGB(163, 125, 123)
+#define NIGHT_BRANCH_LABEL RGB(140, 105, 103)
 #define NIGHT_ADD RGB(106, 139, 112)
 #define NIGHT_DELETE RGB(151, 108, 108)
 #define NIGHT_EDIT RGB(143, 130, 94)
@@ -595,15 +595,15 @@ static COLORREF g_lines_add_color = NIGHT_ADD;
 static COLORREF g_lines_del_color = NIGHT_DELETE;
 
 /* The changes grid is the commit window's primary decision surface. */
-static COLORREF g_changes_header_text_color = RGB(168, 168, 168);
-static COLORREF g_changes_path_text_color = RGB(224, 224, 224);
-static COLORREF g_changes_detail_text_color = RGB(185, 185, 185);
+static COLORREF g_changes_header_text_color = RGB(112, 112, 112);
+static COLORREF g_changes_path_text_color = RGB(164, 164, 164);
+static COLORREF g_changes_detail_text_color = RGB(128, 128, 128);
 static COLORREF g_changes_add_color = RGB(125, 211, 142);
 static COLORREF g_changes_delete_color = RGB(239, 137, 137);
 static COLORREF g_changes_edit_color = RGB(235, 205, 112);
 static COLORREF g_changes_edit_soft_color = RGB(202, 181, 109);
-static COLORREF g_changes_size_text_color = RGB(198, 198, 198);
-static COLORREF g_changes_size_unit_color = RGB(156, 156, 156);
+static COLORREF g_changes_size_text_color = RGB(144, 144, 144);
+static COLORREF g_changes_size_unit_color = RGB(104, 104, 104);
 
 static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
 /* The commit carrying the current-branch pill is the Show Log headline row. */
@@ -5726,6 +5726,25 @@ static BOOL test_log_date_field(void) {
     return TRUE;
 }
 
+static BOOL test_dark_surface_hierarchy(void) {
+    int window_brightness = color_brightness(g_commit_background_color);
+
+    if (color_brightness(g_commit_panel_color) >= window_brightness
+        || color_brightness(g_commit_header_bg_color) >= window_brightness
+        || color_brightness(g_commit_filter_idle_color) >= window_brightness
+        || color_brightness(g_commit_button_submit_normal_color) >= window_brightness
+        || color_brightness(g_commit_button_toggle_normal_color) >= window_brightness
+        || color_brightness(g_commit_button_default_normal_color) >= window_brightness) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Dark surface hierarchy test: a box or control background is not darker than the page background.");
+        return FALSE;
+    }
+    if (color_brightness(g_commit_row_selected_color) <= color_brightness(g_commit_panel_color)) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Dark surface hierarchy test: selected rows no longer stand out from the dark panel background.");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL test_repo_window_titles(void) {
     struct {
         const wchar_t* repo_root;
@@ -5840,6 +5859,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_date_field()) {
+        return report_test_failure();
+    }
+    if (!test_dark_surface_hierarchy()) {
         return report_test_failure();
     }
     if (!test_repo_window_titles()) {
