@@ -912,6 +912,7 @@ static void update_commit_submit_enabled(CommitWindowState* state) {
 
 static void normalize_commit_pathspec(wchar_t* path, size_t path_count);
 static const wchar_t* path_extension(const wchar_t* path);
+static BOOL run_git_redirect_files(const wchar_t* repo_path, const wchar_t* arguments, const wchar_t* stdin_file, const wchar_t* stdout_file, DWORD* exit_code);
 static BOOL get_file_size_from_worktree(const wchar_t* repo_path, const wchar_t* path, ULONGLONG* size_out);
 static BOOL get_blob_size_from_git(const wchar_t* repo_path, const wchar_t* revision, const wchar_t* path, ULONGLONG* size_out);
 static void format_file_size_preview(ULONGLONG size_bytes, wchar_t* out, size_t out_count);
@@ -4731,6 +4732,59 @@ static BOOL launch_tortoisegitmerge_patch(HWND owner, const wchar_t* repo_path, 
     return TRUE;
 }
 
+static BOOL launch_tortoisegitmerge_files(
+    HWND owner,
+    const wchar_t* base_file,
+    const wchar_t* base_name,
+    const wchar_t* mine_file,
+    const wchar_t* mine_name) {
+    wchar_t merge_proc[MAX_PATH];
+    wchar_t cmdline[16000];
+    STARTUPINFOW startup_info;
+    PROCESS_INFORMATION process_info;
+    wchar_t* mutable_command;
+    BOOL ok;
+    (void)owner;
+
+    if (!base_file || !base_file[0] || !mine_file || !mine_file[0]) {
+        return FALSE;
+    }
+
+    if (!find_tortoisegit_merge_path(merge_proc, ARRAYSIZE(merge_proc))) {
+        return FALSE;
+    }
+
+    if (FAILED(StringCchPrintfW(
+        cmdline,
+        ARRAYSIZE(cmdline),
+        L"\"%s\" /base:\"%s\" /basename:\"%s\" /mine:\"%s\" /minename:\"%s\" /readonly",
+        merge_proc,
+        base_file,
+        base_name ? base_name : L"Base",
+        mine_file,
+        mine_name ? mine_name : L"Working Tree"))) {
+        return FALSE;
+    }
+
+    ZeroMemory(&startup_info, sizeof(startup_info));
+    ZeroMemory(&process_info, sizeof(process_info));
+    startup_info.cb = sizeof(startup_info);
+    mutable_command = duplicate_wide(cmdline);
+    if (!mutable_command) {
+        return FALSE;
+    }
+
+    ok = CreateProcessW(NULL, mutable_command, NULL, NULL, FALSE, 0, NULL, NULL, &startup_info, &process_info);
+    free(mutable_command);
+    if (!ok) {
+        return FALSE;
+    }
+
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
+    return TRUE;
+}
+
 static BOOL shell_open_commit_worktree_file(HWND owner, const wchar_t* repo_path, const wchar_t* pathspec) {
     wchar_t resolved_path[2048];
     wchar_t absolute_path[4096];
@@ -4861,14 +4915,23 @@ static BOOL shell_open_commit_head_file(HWND owner, const wchar_t* repo_path, co
     return (INT_PTR)ShellExecuteW(owner, L"open", temp_file, NULL, NULL, SW_SHOWNORMAL) > 32;
 }
 
-static BOOL shell_open_commit_worktree_patch(HWND owner, const wchar_t* repo_path, const wchar_t* commit_hash, const wchar_t* pathspec) {
+static BOOL shell_open_commit_worktree_diff(HWND owner, const wchar_t* repo_path, const wchar_t* commit_hash, const wchar_t* pathspec) {
     wchar_t resolved_path[2048];
-    wchar_t quoted_path[4096];
+    wchar_t absolute_path[4096];
+    wchar_t mine_file[4096];
+    wchar_t object_spec[4096];
+    wchar_t quoted_object_spec[4096];
     wchar_t args[5120];
-    wchar_t* output = NULL;
-    DWORD exit_code;
+    wchar_t base_name[64];
     wchar_t temp_path[MAX_PATH];
-    wchar_t temp_file[MAX_PATH];
+    wchar_t base_file[MAX_PATH];
+    wchar_t missing_mine_file[MAX_PATH];
+    const wchar_t* ext;
+    const wchar_t* mine_name;
+    DWORD attributes;
+    DWORD exit_code;
+    BOOL base_ok;
+    BOOL mine_is_temp;
 
     if (!repo_path || !repo_path[0] || !commit_hash || !commit_hash[0] || !pathspec || !pathspec[0]) {
         return FALSE;
@@ -4876,34 +4939,87 @@ static BOOL shell_open_commit_worktree_patch(HWND owner, const wchar_t* repo_pat
 
     StringCchCopyW(resolved_path, ARRAYSIZE(resolved_path), pathspec);
     normalize_commit_pathspec(resolved_path, ARRAYSIZE(resolved_path));
-    if (!quote_argument(resolved_path, quoted_path, ARRAYSIZE(quoted_path))) {
-        return FALSE;
-    }
-    if (FAILED(StringCchPrintfW(args, ARRAYSIZE(args), L"diff --find-renames %s -- %s", commit_hash, quoted_path))) {
+    if (!PathCombineW(absolute_path, repo_path, resolved_path)) {
         return FALSE;
     }
 
-    if (!run_git_capture(repo_path, args, &output, &exit_code) || exit_code != 0 || !output) {
-        free(output);
+    if (FAILED(StringCchPrintfW(object_spec, ARRAYSIZE(object_spec), L"%s:%s", commit_hash, resolved_path))) {
         return FALSE;
     }
-    if (!output[0]) {
-        StringCchCopyW(output, 1, L"");
+    if (!quote_argument(object_spec, quoted_object_spec, ARRAYSIZE(quoted_object_spec))) {
+        return FALSE;
     }
 
-    if (!GetTempPathW(ARRAYSIZE(temp_path), temp_path) || !GetTempFileNameW(temp_path, L"gpd", 0, temp_file)) {
-        free(output);
+    if (!GetTempPathW(ARRAYSIZE(temp_path), temp_path) || !GetTempFileNameW(temp_path, L"gpb", 0, base_file)) {
         return FALSE;
     }
-    replace_path_extension(temp_file, ARRAYSIZE(temp_file), L".patch");
-    if (!write_wide_text_file_utf8(temp_file, output[0] ? output : L"No differences with the working tree.\r\n")) {
-        free(output);
-        DeleteFileW(temp_file);
-        return FALSE;
-    }
-    free(output);
 
-    return launch_tortoisegitmerge_patch(owner, repo_path, temp_file);
+    ext = path_extension(resolved_path);
+    replace_path_extension(base_file, ARRAYSIZE(base_file), ext && ext[0] ? ext : L".txt");
+
+    base_ok = FALSE;
+    exit_code = 1;
+    if (FAILED(StringCchPrintfW(args, ARRAYSIZE(args), L"show --textconv %s", quoted_object_spec))) {
+        DeleteFileW(base_file);
+        return FALSE;
+    }
+    if (run_git_redirect_files(repo_path, args, NULL, base_file, &exit_code) && exit_code == 0) {
+        base_ok = TRUE;
+    }
+    if (!base_ok) {
+        exit_code = 1;
+        if (FAILED(StringCchPrintfW(args, ARRAYSIZE(args), L"show %s", quoted_object_spec))
+            || !run_git_redirect_files(repo_path, args, NULL, base_file, &exit_code)
+            || exit_code != 0) {
+            if (!write_wide_text_file_utf8(base_file, L"")) {
+                DeleteFileW(base_file);
+                return FALSE;
+            }
+        }
+    }
+
+    mine_is_temp = FALSE;
+    mine_name = L"Working Tree";
+    attributes = GetFileAttributesW(absolute_path);
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        DeleteFileW(base_file);
+        return FALSE;
+    }
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        if (!GetTempPathW(ARRAYSIZE(temp_path), temp_path) || !GetTempFileNameW(temp_path, L"gpm", 0, missing_mine_file)) {
+            DeleteFileW(base_file);
+            return FALSE;
+        }
+        replace_path_extension(missing_mine_file, ARRAYSIZE(missing_mine_file), ext && ext[0] ? ext : L".txt");
+        if (!write_wide_text_file_utf8(missing_mine_file, L"")) {
+            DeleteFileW(base_file);
+            DeleteFileW(missing_mine_file);
+            return FALSE;
+        }
+        StringCchCopyW(mine_file, ARRAYSIZE(mine_file), missing_mine_file);
+        mine_is_temp = TRUE;
+        mine_name = L"Working Tree (missing)";
+    } else {
+        StringCchCopyW(mine_file, ARRAYSIZE(mine_file), absolute_path);
+    }
+
+    if (FAILED(StringCchPrintfW(base_name, ARRAYSIZE(base_name), L"Base %.8s", commit_hash))) {
+        DeleteFileW(base_file);
+        if (mine_is_temp) {
+            DeleteFileW(missing_mine_file);
+        }
+        return FALSE;
+    }
+
+    if (!launch_tortoisegitmerge_files(owner, base_file, base_name, mine_file, mine_name)) {
+        DeleteFileW(base_file);
+        if (mine_is_temp) {
+            DeleteFileW(missing_mine_file);
+        }
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
 static void commit_list_clear_selection(CommitWindowState* state) {
@@ -12055,7 +12171,7 @@ static void open_selected_commit_file_diff(CommitWindowState* state, int index) 
     }
 
     if (state->read_only_history) {
-        if (!shell_open_commit_worktree_patch(state->hwnd, state->repo_path, state->history_commit_hash, path)) {
+        if (!shell_open_commit_worktree_diff(state->hwnd, state->repo_path, state->history_commit_hash, path)) {
             show_error_message(state->hwnd, L"Compare", L"Unable to compare the selected file with the working tree.");
         }
         return;
