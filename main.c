@@ -527,12 +527,12 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
 #define NIGHT_PRIMARY RGB(160, 160, 160)
 #define NIGHT_BRIGHT RGB(255, 255, 255)
 #define NIGHT_TEXT RGB(104, 104, 104)
-#define NIGHT_HEADING RGB(112, 112, 112)
+#define NIGHT_HEADING RGB(72, 72, 72)
 /* Show Log messages step down from the current-branch tip, which stays the brightest row. */
 #define NIGHT_LOG_MESSAGE RGB(88, 88, 88)
 /* Show Log date days sit halfway between the primary and tertiary tones. */
 #define NIGHT_LOG_DATE_DAY RGB(104, 104, 104)
-#define NIGHT_SECONDARY RGB(72, 72, 72)
+#define NIGHT_SECONDARY RGB(64, 64, 64)
 #define NIGHT_DIM RGB(48, 48, 48)
 #define NIGHT_GRAPH RGB(48, 57, 50)
 /* Show Log ref pills: branch tips read red, every other ref reads green. */
@@ -595,7 +595,7 @@ static COLORREF g_lines_add_color = NIGHT_ADD;
 static COLORREF g_lines_del_color = NIGHT_DELETE;
 
 /* The changes grid is the commit window's primary decision surface. */
-static COLORREF g_changes_header_text_color = RGB(112, 112, 112);
+static COLORREF g_changes_header_text_color = RGB(72, 72, 72);
 static COLORREF g_changes_path_text_color = RGB(164, 164, 164);
 static COLORREF g_changes_detail_text_color = RGB(128, 128, 128);
 static COLORREF g_changes_add_color = RGB(125, 211, 142);
