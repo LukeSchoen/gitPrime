@@ -3522,6 +3522,9 @@ static void apply_dark_theme_to_control(HWND hwnd, const wchar_t* theme_name) {
 
 static BOOL CALLBACK set_child_visibility_callback(HWND hwnd, LPARAM l_param) {
     BOOL visible = (BOOL)l_param;
+    if (GetDlgCtrlID(hwnd) == IDC_COMMIT_SHOW_PROJECT_ON) {
+        return TRUE;
+    }
     ShowWindow(hwnd, visible ? SW_SHOWNA : SW_HIDE);
     return TRUE;
 }
@@ -12638,10 +12641,13 @@ static void layout_commit_window(CommitWindowState* state) {
     int message_group_height;
     int changes_y;
     int changes_height;
-    int footer_y;
+    int bottom_row_height;
+    int bottom_row_y;
+    int bottom_row_center;
+    int counts_top;
     int actions_y;
-    int show_project_width;
-    int counts_y;
+    int actions_left;
+    int actions_width;
     int counts_width;
     int list_y;
     int list_height;
@@ -12672,10 +12678,13 @@ static void layout_commit_window(CommitWindowState* state) {
     }
     state->message_height = clamp_commit_message_height_for_window(state->message_height, height);
     message_group_height = state->message_height;
-    actions_y = height - button_height - margin;
-    footer_y = actions_y - row_height - gap;
+    bottom_row_height = max(row_height, button_height);
+    bottom_row_y = height - margin - bottom_row_height;
+    bottom_row_center = bottom_row_y + (bottom_row_height / 2);
+    counts_top = bottom_row_center - (row_height / 2);
+    actions_y = bottom_row_center - (button_height / 2);
     changes_y = top_y + row_height + gap + message_group_height + 24;
-    changes_height = footer_y - changes_y - gap;
+    changes_height = bottom_row_y - changes_y - gap;
     if (changes_height < 120) {
         changes_height = 120;
     }
@@ -12722,20 +12731,17 @@ static void layout_commit_window(CommitWindowState* state) {
         }
     }
 
-    show_project_width = setting_toggle_width + ((setting_toggle_width * 15) / 100);
-    counts_y = changes_y + changes_height + 4;
-    if (counts_y > footer_y) {
-        counts_y = footer_y;
-    }
-    filter_width = min(320, max(180, list_width - 32));
-    filter_left = (width - filter_width) / 2;
-    filter_top = counts_y + ((row_height - filter_height) / 2);
-    counts_width = filter_left - margin - gap;
+    actions_width = (button_width * 2) + gap;
+    actions_left = width - margin - actions_width;
+    counts_width = 260;
+    filter_width = min(320, max(180, actions_left - gap - (margin + counts_width + gap)));
+    filter_left = margin + counts_width + gap;
+    filter_left += max(0, ((actions_left - gap) - filter_left - filter_width) / 2);
+    filter_top = counts_top + ((row_height - filter_height) / 2);
     if (counts_width < 260) {
         counts_width = 260;
     }
-    MoveWindow(GetDlgItem(state->hwnd, IDC_COMMIT_SHOW_PROJECT_ON), margin, actions_y + 5, show_project_width, setting_toggle_height, TRUE);
-    MoveWindow(state->counts, margin + 2, counts_y, counts_width - 4, row_height, TRUE);
+    MoveWindow(state->counts, margin + 2, counts_top, counts_width - 4, row_height, TRUE);
     if (state->filters) {
         MoveWindow(state->filters, filter_left + filter_icon_width + filter_gap, filter_top, filter_width - filter_icon_width - filter_gap, filter_height, TRUE);
         SetWindowPos(state->filters, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -12746,7 +12752,7 @@ static void layout_commit_window(CommitWindowState* state) {
     }
 
     MoveWindow(GetDlgItem(state->hwnd, IDC_COMMIT_CANCEL), width - margin - button_width, actions_y, button_width, button_height, TRUE);
-    MoveWindow(GetDlgItem(state->hwnd, IDC_COMMIT_SUBMIT), width - margin - (button_width * 2) - gap, actions_y, button_width, button_height, TRUE);
+    MoveWindow(GetDlgItem(state->hwnd, IDC_COMMIT_SUBMIT), actions_left, actions_y, button_width, button_height, TRUE);
 }
 
 static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param) {
@@ -12831,6 +12837,7 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_SHOW_PROJECT_ON), BM_SETCHECK, BST_CHECKED, 0);
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_NEW_BRANCH_ON), BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(GetDlgItem(hwnd, IDC_COMMIT_AMEND_ON), BM_SETCHECK, BST_UNCHECKED, 0);
+        ShowWindow(GetDlgItem(hwnd, IDC_COMMIT_SHOW_PROJECT_ON), SW_HIDE);
         ShowWindow(state->branch_edit, SW_HIDE);
         apply_ui_font(hwnd);
         apply_dark_theme_to_control(state->file_list, L"DarkMode_Explorer");
@@ -12919,7 +12926,7 @@ static LRESULT CALLBACK commit_window_proc(HWND hwnd, UINT message, WPARAM w_par
         MINMAXINFO* minmax = (MINMAXINFO*)l_param;
         if (minmax) {
             minmax->ptMinTrackSize.x = 760;
-            minmax->ptMinTrackSize.y = 660;
+            minmax->ptMinTrackSize.y = 618;
         }
         return 0;
     }
@@ -13461,7 +13468,7 @@ static int show_commit_window_owned(const wchar_t* path, HWND owner) {
     RegisterClassW(&wc);
 
     append_commit_timing_log(L"show commit CreateWindowEx begin");
-    hwnd = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1010, 730, owner, NULL, g_instance, state);
+    hwnd = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1010, 688, owner, NULL, g_instance, state);
     append_commit_timing_log(L"show commit CreateWindowEx end");
     if (!hwnd) {
         free(state);
