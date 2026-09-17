@@ -225,6 +225,7 @@ static const IID GITPRIME_IID_NULL = { 0x00000000, 0x0000, 0x0000, { 0x00, 0x00,
 #define COMMIT_MSG_EXECUTE (WM_APP + 350)
 #define COMMIT_CANCEL_MSG_EXECUTE (WM_APP + 351)
 #define LOG_MSG_LOAD_ENTRIES (WM_APP + 360)
+#define LOG_MSG_LOAD_CHANGES (WM_APP + 361)
 #define CLONE_MSG_FOCUS_NAME (WM_APP + 370)
 #define IDC_COMMIT_PROGRESS_LABEL 1140
 #define IDC_COMMIT_PROGRESS_BAR 1141
@@ -271,6 +272,7 @@ typedef struct {
     CommitEntry* commits;
     size_t commit_count;
     int selected_index;
+    int pending_log_changes_index;
     int log_scroll;
     int horizontal_scroll;
     int changes_height;
@@ -7449,27 +7451,61 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
     }
 }
 
+static void show_log_changes_loading(LogWindowState* state, int index, const wchar_t* text) {
+    CommitWindowState* changes;
+    int row;
+
+    if (!state || !state->changes_state) {
+        return;
+    }
+
+    changes = state->changes_state;
+    changes->suppress_file_list_invalidate = TRUE;
+    clear_commit_file_rows(changes);
+    changes->has_synthetic_headers = FALSE;
+    if (index >= 0 && state->commits && (size_t)index < state->commit_count) {
+        StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
+    } else {
+        changes->history_commit_hash[0] = L'\0';
+    }
+
+    row = commit_list_insert_row(changes, text ? text : L"Loading...", 0);
+    if (row >= 0) {
+        commit_list_set_text(changes, row, 2, L"");
+    }
+    changes->suppress_file_list_invalidate = FALSE;
+    if (changes->file_list) {
+        commit_changes_view_sync_scrollbar(changes->file_list, changes);
+        InvalidateRect(changes->file_list, NULL, TRUE);
+    }
+}
+
 static void set_log_selected_index(LogWindowState* state, int index) {
     if (!state || (index != -2 && (index < 0 || (size_t)index >= state->commit_count))) {
         return;
     }
     state->selected_index = index;
+    state->pending_log_changes_index = index;
     if (index == -2) {
         if (state->changes_state) {
             state->changes_state->read_only_history = FALSE;
             state->changes_state->history_commit_hash[0] = L'\0';
-            refresh_commit_status(state->changes_state);
         }
     } else {
         if (state->changes_state) {
             state->changes_state->read_only_history = TRUE;
         }
-        load_log_commit_changes(state, index);
     }
+    show_log_changes_loading(state, index, index == -2 ? L"Loading working tree..." : L"Loading...");
     layout_log_window(state);
     if (state->list) {
         InvalidateRect(state->list, NULL, FALSE);
+        UpdateWindow(state->list);
     }
+    if (state->changes_state && state->changes_state->file_list) {
+        UpdateWindow(state->changes_state->file_list);
+    }
+    PostMessageW(state->hwnd, LOG_MSG_LOAD_CHANGES, (WPARAM)index, 0);
 }
 
 static void set_log_selected_index_lightweight(LogWindowState* state, int index) {
@@ -8027,6 +8063,7 @@ static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd) {
 static BOOL collect_commit_history_entries(
     const wchar_t* repo_path,
     const wchar_t* commit_hash,
+    BOOL include_numstats,
     CommitStatusEntry** entries_out,
     size_t* entry_count_out) {
     wchar_t args[512];
@@ -8103,7 +8140,7 @@ static BOOL collect_commit_history_entries(
         qsort(entries, entry_count, sizeof(CommitStatusEntry), commit_status_entry_compare_qsort);
     }
 
-    if (entry_count > 0 && entry_count <= 1000) {
+    if (include_numstats && entry_count > 0 && entry_count <= 1000) {
         wchar_t numstat_args[512];
         wchar_t* numstat_output = NULL;
         HistoryNumstatEntry* stat_entries = NULL;
@@ -8155,7 +8192,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
     changes->has_synthetic_headers = FALSE;
     StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
 
-    if (!collect_commit_history_entries(state->repo_path, state->commits[index].hash, &entries, &entry_count)) {
+    if (!collect_commit_history_entries(state->repo_path, state->commits[index].hash, FALSE, &entries, &entry_count)) {
         int row = commit_list_insert_row(changes, L"Unable to load commit changes.", 0);
         if (row >= 0) {
             commit_list_set_text(changes, row, 2, L"");
@@ -8177,7 +8214,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
     changes->suppress_file_list_invalidate = FALSE;
     commit_changes_view_sync_scrollbar(changes->file_list, changes);
     InvalidateRect(changes->file_list, NULL, TRUE);
-    if (entry_count > 1000) {
+    if (entry_count > 0) {
         PostMessageW(changes->file_list, CHV_MSG_LOAD_VISIBLE_STATS, 0, 0);
     }
 }
@@ -8405,6 +8442,7 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
         state = (LogWindowState*)((CREATESTRUCTW*)l_param)->lpCreateParams;
         state->hwnd = hwnd;
         state->selected_index = -1;
+        state->pending_log_changes_index = -1;
         apply_native_dark_mode(hwnd);
         if (!g_commit_background_brush) {
             g_commit_background_brush = CreateSolidBrush(g_commit_background_color);
@@ -8459,6 +8497,19 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
     case LOG_MSG_LOAD_ENTRIES:
         if (state) {
             load_log_entries(state);
+        }
+        return 0;
+    case LOG_MSG_LOAD_CHANGES:
+        if (state && (int)w_param == state->selected_index && (int)w_param == state->pending_log_changes_index) {
+            int index = (int)w_param;
+            state->pending_log_changes_index = -1;
+            if (index == -2) {
+                if (state->changes_state) {
+                    refresh_commit_status(state->changes_state);
+                }
+            } else {
+                load_log_commit_changes(state, index);
+            }
         }
         return 0;
     case WM_SIZE:
@@ -9996,7 +10047,7 @@ static void render_commit_entries(
                         state,
                         &entries[entry_index],
                         mode,
-                        FALSE,
+                        mode == COMMIT_ENTRY_RENDER_HISTORY,
                         display_path,
                         visible_depth,
                         item_count,
@@ -13999,7 +14050,7 @@ static int run_bench_log(const wchar_t* path, int commit_limit) {
             bench_write_utf8(L"COMMIT\t");
             bench_write_utf8(line);
             bench_write_utf8(L"\n");
-            if (collect_commit_history_entries(repo_root, line, &entries, &entry_count)) {
+            if (collect_commit_history_entries(repo_root, line, TRUE, &entries, &entry_count)) {
                 for (entry_index = 0; entry_index < entry_count; ++entry_index) {
                     bench_write_row(&entries[entry_index]);
                 }
