@@ -529,7 +529,9 @@ static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
 #define NIGHT_TEXT RGB(140, 140, 140)
 #define NIGHT_HEADING RGB(148, 148, 148)
 /* Show Log messages step down from the current-branch tip, which stays the brightest row. */
-#define NIGHT_LOG_MESSAGE RGB(140, 140, 140)
+#define NIGHT_LOG_MESSAGE RGB(112, 112, 112)
+/* Show Log date days sit halfway between the primary and tertiary tones. */
+#define NIGHT_LOG_DATE_DAY RGB(121, 121, 121)
 #define NIGHT_SECONDARY RGB(94, 94, 94)
 #define NIGHT_DIM RGB(66, 66, 66)
 #define NIGHT_GRAPH RGB(65, 77, 68)
@@ -608,7 +610,7 @@ static COLORREF g_commit_primary_text_color = NIGHT_PRIMARY;
 static COLORREF g_commit_tip_subject_color = NIGHT_BRIGHT;
 static COLORREF g_log_message_text_color = NIGHT_LOG_MESSAGE;
 /* The day number is the log date column's primary scanning cue. */
-static COLORREF g_log_date_day_text_color = NIGHT_PRIMARY;
+static COLORREF g_log_date_day_text_color = NIGHT_LOG_DATE_DAY;
 static const COLORREF g_log_lane_colors[] = {
     NIGHT_GRAPH, RGB(60, 71, 64), RGB(70, 79, 71), RGB(58, 70, 62),
     RGB(68, 76, 69), RGB(59, 68, 62), RGB(72, 81, 73), RGB(62, 74, 66)
