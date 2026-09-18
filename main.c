@@ -1674,7 +1674,7 @@ static BOOL commit_row_is_placeholder(const CommitListRow* row) {
     if (!row || row->l_param || row->is_folder_row) {
         return FALSE;
     }
-    return wcscmp(row->text[0], L"No changes.") == 0
+    return wcscmp(row->text[0], L"No changes") == 0
         || wcscmp(row->text[0], L"No changes match the current search.") == 0
         || wcscmp(row->text[0], L"No file changes.") == 0
         || wcscmp(row->text[0], L"Loading changes...") == 0
@@ -10976,7 +10976,7 @@ rendered_status_entries:
     }
 
     if (item_count == 0 && commit_list_row_count(state) == 0) {
-        commit_list_insert_row(state, has_search_filter ? L"No changes match the current search." : L"No changes.", 0);
+        commit_list_insert_row(state, has_search_filter ? L"No changes match the current search." : L"No changes", 0);
         set_commit_list_checkboxes(state, FALSE);
     }
 
@@ -11697,7 +11697,7 @@ static BOOL stage_checked_files(CommitWindowState* state, int* selected_count) {
         if (item_path) {
             StringCchCopyW(path, ARRAYSIZE(path), item_path);
         }
-        if (!path[0] || wcscmp(path, L"No changes.") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
+        if (!path[0] || wcscmp(path, L"No changes") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
             continue;
         }
 
@@ -12170,7 +12170,7 @@ static void open_selected_commit_file_diff(CommitWindowState* state, int index) 
     if (item_path) {
         StringCchCopyW(path, ARRAYSIZE(path), item_path);
     }
-    if (!path[0] || wcscmp(path, L"No changes.") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
+    if (!path[0] || wcscmp(path, L"No changes") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
         return;
     }
 
@@ -12206,7 +12206,7 @@ static BOOL get_commit_list_item_path(CommitWindowState* state, int index, wchar
     if (item_path) {
         StringCchCopyW(path, path_count, item_path);
     }
-    if (!path[0] || wcscmp(path, L"No changes.") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
+    if (!path[0] || wcscmp(path, L"No changes") == 0 || wcscmp(path, L"Unable to load git status.") == 0) {
         return FALSE;
     }
 
