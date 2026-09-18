@@ -4790,23 +4790,6 @@ static BOOL launch_tortoisegitmerge_files(
     return TRUE;
 }
 
-static BOOL shell_open_commit_worktree_file(HWND owner, const wchar_t* repo_path, const wchar_t* pathspec) {
-    wchar_t resolved_path[2048];
-    wchar_t absolute_path[4096];
-
-    if (!repo_path || !repo_path[0] || !pathspec || !pathspec[0]) {
-        return FALSE;
-    }
-
-    StringCchCopyW(resolved_path, ARRAYSIZE(resolved_path), pathspec);
-    normalize_commit_pathspec(resolved_path, ARRAYSIZE(resolved_path));
-    if (!PathCombineW(absolute_path, repo_path, resolved_path)) {
-        return FALSE;
-    }
-
-    return (INT_PTR)ShellExecuteW(owner, L"open", absolute_path, NULL, NULL, SW_SHOWNORMAL) > 32;
-}
-
 static BOOL write_wide_text_file_utf8(const wchar_t* path, const wchar_t* text) {
     FILE* file;
     int utf8_length;
@@ -4863,61 +4846,6 @@ static void replace_path_extension(wchar_t* path, size_t path_count, const wchar
 
     *dot = L'\0';
     StringCchCatW(path, path_count, extension);
-}
-
-static BOOL shell_open_commit_head_file(HWND owner, const wchar_t* repo_path, const wchar_t* pathspec) {
-    wchar_t resolved_path[2048];
-    wchar_t object_spec[4096];
-    wchar_t quoted_object_spec[4096];
-    wchar_t args[4608];
-    wchar_t* output;
-    DWORD exit_code;
-    wchar_t temp_path[MAX_PATH];
-    wchar_t temp_file[MAX_PATH];
-    const wchar_t* ext;
-
-    if (!repo_path || !repo_path[0] || !pathspec || !pathspec[0]) {
-        return FALSE;
-    }
-
-    StringCchCopyW(resolved_path, ARRAYSIZE(resolved_path), pathspec);
-    normalize_commit_pathspec(resolved_path, ARRAYSIZE(resolved_path));
-    if (FAILED(StringCchPrintfW(object_spec, ARRAYSIZE(object_spec), L"HEAD:%s", resolved_path))) {
-        return FALSE;
-    }
-    if (!quote_argument(object_spec, quoted_object_spec, ARRAYSIZE(quoted_object_spec))) {
-        return FALSE;
-    }
-    if (FAILED(StringCchPrintfW(args, ARRAYSIZE(args), L"show --textconv %s", quoted_object_spec))) {
-        return FALSE;
-    }
-
-    output = NULL;
-    if (!run_git_capture(repo_path, args, &output, &exit_code) || exit_code != 0 || !output) {
-        free(output);
-        return FALSE;
-    }
-
-    if (!GetTempPathW(ARRAYSIZE(temp_path), temp_path) || !GetTempFileNameW(temp_path, L"clg", 0, temp_file)) {
-        free(output);
-        return FALSE;
-    }
-
-    ext = path_extension(resolved_path);
-    if (ext && ext[0]) {
-        replace_path_extension(temp_file, ARRAYSIZE(temp_file), ext);
-    } else {
-        replace_path_extension(temp_file, ARRAYSIZE(temp_file), L".txt");
-    }
-
-    if (!write_wide_text_file_utf8(temp_file, output)) {
-        free(output);
-        DeleteFileW(temp_file);
-        return FALSE;
-    }
-    free(output);
-
-    return (INT_PTR)ShellExecuteW(owner, L"open", temp_file, NULL, NULL, SW_SHOWNORMAL) > 32;
 }
 
 static BOOL shell_open_commit_worktree_diff(HWND owner, const wchar_t* repo_path, const wchar_t* commit_hash, const wchar_t* pathspec) {
@@ -12255,15 +12183,9 @@ static void open_selected_commit_file_diff(CommitWindowState* state, int index) 
 
     status_text[0] = L'\0';
     commit_list_get_text(state, index, 2, status_text, ARRAYSIZE(status_text));
-    if (_wcsicmp(status_text, L"ADD") == 0) {
-        if (!shell_open_commit_worktree_file(state->hwnd, state->repo_path, path)) {
-            show_error_message(state->hwnd, L"Open File", L"Unable to open the added file.");
-        }
-        return;
-    }
-    if (_wcsicmp(status_text, L"DEL") == 0) {
-        if (!shell_open_commit_head_file(state->hwnd, state->repo_path, path)) {
-            show_error_message(state->hwnd, L"Open File", L"Unable to open the deleted file from HEAD.");
+    if (_wcsicmp(status_text, L"ADD") == 0 || _wcsicmp(status_text, L"DEL") == 0) {
+        if (!shell_open_commit_worktree_diff(state->hwnd, state->repo_path, L"HEAD", path)) {
+            show_error_message(state->hwnd, L"Diff", L"Unable to open the file diff.");
         }
         return;
     }
