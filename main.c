@@ -695,6 +695,7 @@ static void handle_log_global_hotkey(HWND target, WPARAM key);
 static void build_repo_window_title(const wchar_t* repo_root, const wchar_t* page, wchar_t* output, size_t output_count);
 static COLORREF log_entry_message_color(LogWindowState* state, const CommitEntry* entry);
 static void format_log_date_day_month_year(const wchar_t* field_date, wchar_t* out, size_t out_count);
+static void format_log_time_ampm(const wchar_t* field_time, wchar_t* out, size_t out_count);
 static BOOL apply_creation_window_title(HWND hwnd, LPARAM l_param);
 static int parse_commit_stat_cell(const wchar_t* text);
 static int __cdecl commit_status_entry_compare_qsort(const void* left_ptr, const void* right_ptr);
@@ -2689,6 +2690,12 @@ static COLORREF brighten_color(COLORREF color, int percent) {
 
 static COLORREF log_metadata_text_color(COLORREF base, BOOL selected_row) {
     return selected_row ? brighten_color(base, LOG_SELECTED_ROW_METADATA_PERCENT) : base;
+}
+
+/* The day number in the date column and the hour plus AM/PM in the time column share
+   this accent tone; the rest of those fields stays in the dim metadata tone. */
+static COLORREF log_metadata_highlight_color(BOOL selected_row) {
+    return log_metadata_text_color(g_log_date_day_text_color, selected_row);
 }
 
 static void draw_commit_filter_edit_border(HWND hwnd) {
@@ -5683,12 +5690,37 @@ static BOOL test_log_date_field(void) {
     return TRUE;
 }
 
+static BOOL test_log_time_field(void) {
+    wchar_t formatted[32];
+
+    format_log_time_ampm(L"2026-09-17T15:04:05+08:00", formatted, ARRAYSIZE(formatted));
+    if (wcscmp(formatted, L"3:04 PM") != 0) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log time test: afternoon time was not formatted as hour:minute PM.");
+        return FALSE;
+    }
+    format_log_time_ampm(L"2026-09-17T00:05:00+08:00", formatted, ARRAYSIZE(formatted));
+    if (wcscmp(formatted, L"12:05 AM") != 0) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log time test: midnight hour was not formatted as 12 AM.");
+        return FALSE;
+    }
+    if (log_metadata_highlight_color(FALSE) != g_log_date_day_text_color) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log time test: the hour and AM/PM tone no longer matches the date day-number accent.");
+        return FALSE;
+    }
+    if (color_brightness(log_metadata_highlight_color(FALSE)) <= color_brightness(log_metadata_text_color(g_commit_tertiary_text_color, FALSE))) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log time test: the hour and AM/PM tone is not brighter than the dimmed minutes.");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL test_log_selected_row_metadata_brightness(void) {
     struct {
         const wchar_t* field;
         COLORREF base;
     } cases[] = {
         { L"time", g_commit_tertiary_text_color },
+        { L"time hour and AM/PM", g_log_date_day_text_color },
         { L"date", g_commit_tertiary_text_color },
         { L"date day number", g_log_date_day_text_color },
         { L"author", g_commit_tertiary_text_color }
@@ -5856,6 +5888,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_date_field()) {
+        return report_test_failure();
+    }
+    if (!test_log_time_field()) {
         return report_test_failure();
     }
     if (!test_log_selected_row_metadata_brightness()) {
@@ -7236,7 +7271,7 @@ static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect, BO
 
     day_length = (int)(rest - date);
     day_rect = *rect;
-    SetTextColor(dc, log_metadata_text_color(g_log_date_day_text_color, selected_row));
+    SetTextColor(dc, log_metadata_highlight_color(selected_row));
     DrawTextW(dc, date, day_length, &day_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     GetTextExtentPoint32W(dc, date, day_length, &day_size);
 
@@ -7244,6 +7279,50 @@ static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect, BO
     rest_rect.left += day_size.cx;
     SetTextColor(dc, log_metadata_text_color(g_commit_tertiary_text_color, selected_row));
     DrawTextW(dc, rest, -1, &rest_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+/* Mirrors the date column: the hour and the AM/PM suffix carry the accent tone while the
+   minutes stay in the dim metadata tone. */
+static void draw_log_time_text(HDC dc, const wchar_t* time, const RECT* rect, BOOL selected_row) {
+    const wchar_t* colon;
+    const wchar_t* suffix;
+    int hour_length;
+    int minute_length;
+    SIZE segment_size = { 0, 0 };
+    RECT segment;
+    COLORREF highlight = log_metadata_highlight_color(selected_row);
+    COLORREF dim = log_metadata_text_color(g_commit_tertiary_text_color, selected_row);
+
+    if (!dc || !time || !rect) {
+        return;
+    }
+
+    colon = wcschr(time, L':');
+    if (!colon || colon == time) {
+        segment = *rect;
+        SetTextColor(dc, dim);
+        DrawTextW(dc, time, -1, &segment, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        return;
+    }
+
+    hour_length = (int)(colon - time);
+    segment = *rect;
+    SetTextColor(dc, highlight);
+    DrawTextW(dc, time, hour_length, &segment, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    GetTextExtentPoint32W(dc, time, hour_length, &segment_size);
+    segment.left += segment_size.cx;
+
+    suffix = wcschr(colon, L' ');
+    minute_length = suffix ? (int)(suffix - colon) : -1;
+    SetTextColor(dc, dim);
+    DrawTextW(dc, colon, minute_length, &segment, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (suffix) {
+        GetTextExtentPoint32W(dc, colon, (int)(suffix - colon), &segment_size);
+        segment.left += segment_size.cx;
+        ++suffix;
+        SetTextColor(dc, highlight);
+        DrawTextW(dc, suffix, -1, &segment, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
 }
 
 static int log_next_visible_commit_index(LogWindowState* state, int start_index) {
@@ -7429,8 +7508,7 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                                      : blend_color(g_commit_tertiary_text_color, row_surface, 60));
                 DrawTextW(dc, entry->author, -1, &author_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 draw_log_date_text(dc, entry->date, &date_rect, row_selected);
-                SetTextColor(dc, log_metadata_text_color(g_commit_tertiary_text_color, row_selected));
-                DrawTextW(dc, entry->time, -1, &time_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_log_time_text(dc, entry->time, &time_rect, row_selected);
             }
 
             if (divider) {
