@@ -1678,9 +1678,31 @@ static BOOL commit_row_is_placeholder(const CommitListRow* row) {
     return wcscmp(row->text[0], L"No changes") == 0
         || wcscmp(row->text[0], L"No changes match the current search.") == 0
         || wcscmp(row->text[0], L"No file changes.") == 0
+        || wcscmp(row->text[0], L"Loading...") == 0
+        || wcscmp(row->text[0], L"Loading working tree...") == 0
         || wcscmp(row->text[0], L"Loading changes...") == 0
         || wcscmp(row->text[0], L"Unable to load commit changes.") == 0
         || wcscmp(row->text[0], L"Unable to load git status.") == 0;
+}
+
+/* File rows split the name so the stem and its extension can carry different tones.
+   Placeholder rows are sentences such as "No file changes." whose trailing dot is
+   punctuation, not an extension, so they keep a single tone end to end. The same
+   applies to any name whose dot has nothing after it. */
+static int commit_row_name_stem_chars(const CommitListRow* row, const wchar_t* file_name) {
+    const wchar_t* dot;
+
+    if (!file_name) {
+        return 0;
+    }
+    if (commit_row_is_placeholder(row)) {
+        return (int)wcslen(file_name);
+    }
+    dot = wcsrchr(file_name, L'.');
+    if (dot && dot > file_name && dot[1] != L'\0') {
+        return (int)(dot - file_name);
+    }
+    return (int)wcslen(file_name);
 }
 
 static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC dc) {
@@ -1784,10 +1806,10 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                         const wchar_t* slash = wcsrchr(file_name, L'/');
                         const wchar_t* backslash = wcsrchr(file_name, L'\\');
                         const wchar_t* last_sep = slash;
-                        const wchar_t* dot;
                         SIZE size = { 0, 0 };
                         int stem_chars;
                         int stem_px = 0;
+                        int name_chars;
                         if (backslash && (!last_sep || backslash > last_sep)) {
                             last_sep = backslash;
                         }
@@ -1795,12 +1817,8 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             file_name = last_sep + 1;
                         }
 
-                        dot = wcsrchr(file_name, L'.');
-                        if (dot && dot > file_name) {
-                            stem_chars = (int)(dot - file_name);
-                        } else {
-                            stem_chars = (int)wcslen(file_name);
-                        }
+                        name_chars = (int)wcslen(file_name);
+                        stem_chars = commit_row_name_stem_chars(row, file_name);
 
                         SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                         if (stem_chars > 0) {
@@ -1809,12 +1827,12 @@ static void commit_changes_view_paint(HWND hwnd, CommitWindowState* state, HDC d
                             DrawTextW(dc, file_name, stem_chars, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                         }
 
-                        if (dot && dot > file_name) {
+                        if (stem_chars < name_chars) {
                             RECT ext_rect = tr;
                             ext_rect.left += stem_px;
                             SelectObject(dc, g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT));
                             SetTextColor(dc, g_changes_detail_text_color);
-                            DrawTextW(dc, dot, -1, &ext_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                            DrawTextW(dc, file_name + stem_chars, -1, &ext_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                         }
                     } else {
                         SetTextColor(dc, g_changes_detail_text_color);
@@ -5714,6 +5732,58 @@ static BOOL test_log_time_field(void) {
     return TRUE;
 }
 
+static BOOL test_commit_placeholder_name_split(void) {
+    CommitListRow row;
+
+    ZeroMemory(&row, sizeof(row));
+    StringCchCopyW(row.text[0], ARRAYSIZE(row.text[0]), L"Loading...");
+    if (!commit_row_is_placeholder(&row)) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: a Loading row is not recognised as a placeholder.");
+        return FALSE;
+    }
+    if (commit_row_name_stem_chars(&row, row.text[0]) != (int)wcslen(L"Loading...")) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: the trailing dot of a Loading row is still split off as a file extension.");
+        return FALSE;
+    }
+
+    ZeroMemory(&row, sizeof(row));
+    StringCchCopyW(row.text[0], ARRAYSIZE(row.text[0]), L"Loading working tree...");
+    if (!commit_row_is_placeholder(&row) || commit_row_name_stem_chars(&row, row.text[0]) != (int)wcslen(row.text[0])) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: the loading working tree row is still split as a file name.");
+        return FALSE;
+    }
+
+    ZeroMemory(&row, sizeof(row));
+    StringCchCopyW(row.text[0], ARRAYSIZE(row.text[0]), L"No file changes.");
+    if (!commit_row_is_placeholder(&row) || commit_row_name_stem_chars(&row, row.text[0]) != (int)wcslen(row.text[0])) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: the no file changes row is still split as a file name.");
+        return FALSE;
+    }
+
+    /* Real file rows keep their two-tone stem and extension. */
+    ZeroMemory(&row, sizeof(row));
+    StringCchCopyW(row.text[0], ARRAYSIZE(row.text[0]), L"src/main.c");
+    row.l_param = (LPARAM)L"src/main.c";
+    if (commit_row_is_placeholder(&row)) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: a real file row is treated as a placeholder.");
+        return FALSE;
+    }
+    if (commit_row_name_stem_chars(&row, L"main.c") != 4) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: the file extension split for real rows changed.");
+        return FALSE;
+    }
+    /* A dot with nothing after it is punctuation, not an extension. */
+    if (commit_row_name_stem_chars(&row, L"notes.") != (int)wcslen(L"notes.")) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: a trailing dot is still split off as a file extension.");
+        return FALSE;
+    }
+    if (commit_row_name_stem_chars(&row, L".gitignore") != (int)wcslen(L".gitignore")) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Placeholder row test: a leading dot is treated as a file extension.");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL test_log_selected_row_metadata_brightness(void) {
     struct {
         const wchar_t* field;
@@ -5891,6 +5961,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_time_field()) {
+        return report_test_failure();
+    }
+    if (!test_commit_placeholder_name_split()) {
         return report_test_failure();
     }
     if (!test_log_selected_row_metadata_brightness()) {
