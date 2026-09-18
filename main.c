@@ -2667,6 +2667,30 @@ static COLORREF blend_color(COLORREF foreground, COLORREF background, int foregr
     return RGB(red, green, blue);
 }
 
+/* Scales every channel of a colour by the requested percentage, clamped at white. */
+static COLORREF brighten_color(COLORREF color, int percent) {
+    int red;
+    int green;
+    int blue;
+
+    if (percent < 0) {
+        percent = 0;
+    }
+    red = (int)GetRValue(color) * percent / 100;
+    green = (int)GetGValue(color) * percent / 100;
+    blue = (int)GetBValue(color) * percent / 100;
+
+    return RGB(min(red, 255), min(green, 255), min(blue, 255));
+}
+
+/* Show Log rows keep their time, date and author fields readable: the selected row
+   renders that metadata at double brightness so it stands out on the highlighted surface. */
+#define LOG_SELECTED_ROW_METADATA_PERCENT 200
+
+static COLORREF log_metadata_text_color(COLORREF base, BOOL selected_row) {
+    return selected_row ? brighten_color(base, LOG_SELECTED_ROW_METADATA_PERCENT) : base;
+}
+
 static void draw_commit_filter_edit_border(HWND hwnd) {
     HDC dc;
     RECT rc;
@@ -5659,6 +5683,46 @@ static BOOL test_log_date_field(void) {
     return TRUE;
 }
 
+static BOOL test_log_selected_row_metadata_brightness(void) {
+    struct {
+        const wchar_t* field;
+        COLORREF base;
+    } cases[] = {
+        { L"time", g_commit_tertiary_text_color },
+        { L"date", g_commit_tertiary_text_color },
+        { L"date day number", g_log_date_day_text_color },
+        { L"author", g_commit_tertiary_text_color }
+    };
+    int normal_brightness;
+    int selected_brightness;
+    int surface_brightness = color_brightness(g_commit_row_selected_color);
+    size_t i;
+
+    for (i = 0; i < ARRAYSIZE(cases); ++i) {
+        COLORREF normal = log_metadata_text_color(cases[i].base, FALSE);
+        COLORREF selected = log_metadata_text_color(cases[i].base, TRUE);
+
+        if (normal != cases[i].base) {
+            StringCchPrintfW(g_test_failure_message, ARRAYSIZE(g_test_failure_message),
+                             L"Log selected row test: the unselected %s tone no longer matches its base colour.", cases[i].field);
+            return FALSE;
+        }
+        normal_brightness = color_brightness(normal);
+        selected_brightness = color_brightness(selected);
+        if (selected_brightness != normal_brightness * LOG_SELECTED_ROW_METADATA_PERCENT / 100) {
+            StringCchPrintfW(g_test_failure_message, ARRAYSIZE(g_test_failure_message),
+                             L"Log selected row test: the selected %s tone is not %d%% of its normal brightness.", cases[i].field, LOG_SELECTED_ROW_METADATA_PERCENT);
+            return FALSE;
+        }
+        if (selected_brightness <= surface_brightness) {
+            StringCchPrintfW(g_test_failure_message, ARRAYSIZE(g_test_failure_message),
+                             L"Log selected row test: the selected %s tone does not stand out from the selected row surface.", cases[i].field);
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 static BOOL test_dark_surface_hierarchy(void) {
     int window_brightness = color_brightness(g_commit_background_color);
 
@@ -5792,6 +5856,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_date_field()) {
+        return report_test_failure();
+    }
+    if (!test_log_selected_row_metadata_brightness()) {
         return report_test_failure();
     }
     if (!test_dark_surface_hierarchy()) {
@@ -7148,7 +7215,7 @@ static void draw_log_ref_pills(LogWindowState* state, HDC dc, const wchar_t* ref
     }
 }
 
-static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect) {
+static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect, BOOL selected_row) {
     const wchar_t* rest;
     int day_length;
     SIZE day_size = { 0, 0 };
@@ -7162,20 +7229,20 @@ static void draw_log_date_text(HDC dc, const wchar_t* date, const RECT* rect) {
     rest = wcschr(date, L'-');
     if (!rest || rest == date) {
         rest_rect = *rect;
-        SetTextColor(dc, g_commit_tertiary_text_color);
+        SetTextColor(dc, log_metadata_text_color(g_commit_tertiary_text_color, selected_row));
         DrawTextW(dc, date, -1, &rest_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         return;
     }
 
     day_length = (int)(rest - date);
     day_rect = *rect;
-    SetTextColor(dc, g_log_date_day_text_color);
+    SetTextColor(dc, log_metadata_text_color(g_log_date_day_text_color, selected_row));
     DrawTextW(dc, date, day_length, &day_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     GetTextExtentPoint32W(dc, date, day_length, &day_size);
 
     rest_rect = *rect;
     rest_rect.left += day_size.cx;
-    SetTextColor(dc, g_commit_tertiary_text_color);
+    SetTextColor(dc, log_metadata_text_color(g_commit_tertiary_text_color, selected_row));
     DrawTextW(dc, rest, -1, &rest_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
@@ -7293,7 +7360,9 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
         y = rr.top;
 
         if (rr.bottom >= 0 && rr.top <= client.bottom) {
-            HBRUSH row_brush = CreateSolidBrush(i == state->selected_index ? g_commit_row_selected_color : g_commit_panel_color);
+            BOOL row_selected = (i == state->selected_index);
+            COLORREF row_surface = row_selected ? g_commit_row_selected_color : g_commit_panel_color;
+            HBRUSH row_brush = CreateSolidBrush(row_surface);
             FillRect(dc, &rr, row_brush);
             DeleteObject(row_brush);
 
@@ -7355,10 +7424,12 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
                 DrawTextW(dc, entry->subject, -1, &message_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 SetTextColor(dc, g_commit_muted_text_color);
                 SelectObject(dc, g_ui_small_font ? g_ui_small_font : (g_ui_font ? g_ui_font : GetStockObject(DEFAULT_GUI_FONT)));
-                SetTextColor(dc, blend_color(g_commit_tertiary_text_color, i == state->selected_index ? g_commit_row_selected_color : g_commit_panel_color, 60));
+                SetTextColor(dc, row_selected
+                                     ? log_metadata_text_color(g_commit_tertiary_text_color, TRUE)
+                                     : blend_color(g_commit_tertiary_text_color, row_surface, 60));
                 DrawTextW(dc, entry->author, -1, &author_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                draw_log_date_text(dc, entry->date, &date_rect);
-                SetTextColor(dc, g_commit_tertiary_text_color);
+                draw_log_date_text(dc, entry->date, &date_rect, row_selected);
+                SetTextColor(dc, log_metadata_text_color(g_commit_tertiary_text_color, row_selected));
                 DrawTextW(dc, entry->time, -1, &time_rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
 
