@@ -634,9 +634,12 @@ static BOOL commit_text_edit_handle_control_key(HWND hwnd, WPARAM w_param);
 static int commit_list_next_selected(CommitWindowState* state, int after);
 static void show_commit_list_context_menu(CommitWindowState* state, int x, int y);
 static LRESULT CALLBACK log_graph_view_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
+static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
 static BOOL register_log_graph_view_class(void);
 static void load_log_commit_changes(LogWindowState* state, int index);
 static void layout_log_window(LogWindowState* state);
+static void show_log_changes_loading(LogWindowState* state, int index, const wchar_t* text);
+static void finish_log_changes_load(LogWindowState* state);
 static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd);
 static void load_log_entries(LogWindowState* state);
 static void show_log_context_menu(LogWindowState* state, int x, int y);
@@ -1671,16 +1674,35 @@ static int commit_changes_view_sync_scrollbar(HWND hwnd, CommitWindowState* stat
     return max_scroll;
 }
 
-static BOOL commit_row_is_placeholder(const CommitListRow* row) {
+/* Rows the changes view shows while the file list is still on its way in. The Show Log
+   changes pane has to hold the height the user gave it for these, so they must never be
+   mistaken for the empty state that collapses the pane. */
+static BOOL commit_row_is_loading_message(const CommitListRow* row) {
+    if (!row || row->l_param || row->is_folder_row) {
+        return FALSE;
+    }
+    return wcscmp(row->text[0], L"Loading...") == 0
+        || wcscmp(row->text[0], L"Loading working tree...") == 0
+        || wcscmp(row->text[0], L"Loading changes...") == 0;
+}
+
+/* The one case that shrinks the Show Log changes pane to its compact strip: a list that
+   really has nothing to show. Loading rows and error rows keep the pane at its size. */
+static BOOL commit_row_is_empty_changes_state(const CommitListRow* row) {
     if (!row || row->l_param || row->is_folder_row) {
         return FALSE;
     }
     return wcscmp(row->text[0], L"No changes") == 0
         || wcscmp(row->text[0], L"No changes match the current search.") == 0
-        || wcscmp(row->text[0], L"No file changes.") == 0
-        || wcscmp(row->text[0], L"Loading...") == 0
-        || wcscmp(row->text[0], L"Loading working tree...") == 0
-        || wcscmp(row->text[0], L"Loading changes...") == 0
+        || wcscmp(row->text[0], L"No file changes.") == 0;
+}
+
+static BOOL commit_row_is_placeholder(const CommitListRow* row) {
+    if (!row || row->l_param || row->is_folder_row) {
+        return FALSE;
+    }
+    return commit_row_is_loading_message(row)
+        || commit_row_is_empty_changes_state(row)
         || wcscmp(row->text[0], L"Unable to load commit changes.") == 0
         || wcscmp(row->text[0], L"Unable to load git status.") == 0;
 }
@@ -5943,6 +5965,202 @@ static BOOL test_unquote_git_status_paths(void) {
     return TRUE;
 }
 
+static BOOL register_log_window_test_classes(void) {
+    WNDCLASSW wc;
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = commit_changes_header_proc;
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.hInstance = g_instance;
+    wc.lpszClassName = L"gitPrimeCommitChangesHeader";
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = g_commit_background_brush ? g_commit_background_brush : (HBRUSH)(COLOR_WINDOW + 1);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return FALSE;
+    }
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = commit_changes_view_proc;
+    wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+    wc.hInstance = g_instance;
+    wc.lpszClassName = L"gitPrimeCommitChangesView";
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = g_commit_edit_brush ? g_commit_edit_brush : (HBRUSH)(COLOR_WINDOW + 1);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return FALSE;
+    }
+
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = log_window_proc;
+    wc.hInstance = g_instance;
+    wc.lpszClassName = L"gitPrimeLogWindow";
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+/* Height of a child inside the log window, in the parent's coordinates. */
+static int log_test_child_height(HWND parent, HWND child) {
+    RECT rect;
+
+    if (!parent || !child || !GetWindowRect(child, &rect)) {
+        return -1;
+    }
+    MapWindowPoints(NULL, parent, (POINT*)&rect, 2);
+    return rect.bottom - rect.top;
+}
+
+static void test_fill_log_change_rows(LogWindowState* state, int row_count) {
+    CommitWindowState* changes = state ? state->changes_state : NULL;
+    int i;
+
+    if (!changes) {
+        return;
+    }
+    changes->suppress_file_list_invalidate = TRUE;
+    clear_commit_file_rows(changes);
+    changes->suppress_file_list_invalidate = FALSE;
+    for (i = 0; i < row_count; ++i) {
+        commit_list_insert_row(changes, L"src/example_file.c", 0);
+    }
+}
+
+static void test_set_log_changes_message(LogWindowState* state, const wchar_t* text) {
+    CommitWindowState* changes = state ? state->changes_state : NULL;
+    int row;
+
+    if (!changes) {
+        return;
+    }
+    changes->suppress_file_list_invalidate = TRUE;
+    clear_commit_file_rows(changes);
+    changes->suppress_file_list_invalidate = FALSE;
+    row = commit_list_insert_row(changes, text, 0);
+    if (row >= 0) {
+        commit_list_set_text(changes, row, 2, L"");
+    }
+}
+
+/* The Show Log changes pane keeps the height the user gave it. Selecting another log entry
+   shows a loading row first, and that row used to look like "this commit has no changes",
+   which collapsed the pane to its compact strip on every selection and left the file list a
+   sliver you had to scroll through one row at a time. */
+static BOOL test_log_changes_pane_keeps_height(void) {
+    HWND hwnd;
+    LogWindowState* state;
+    CommitWindowState* changes;
+    int loaded_pane;
+    int loaded_view;
+    int pane;
+    int view;
+    BOOL ok = FALSE;
+
+    if (!test_assert_true(register_log_window_test_classes(), L"Log changes pane test: failed to register the log window classes.")) {
+        return FALSE;
+    }
+
+    state = (LogWindowState*)calloc(1, sizeof(LogWindowState));
+    if (!test_assert_true(state != NULL, L"Log changes pane test: out of memory.")) {
+        return FALSE;
+    }
+    StringCchCopyW(state->repo_path, ARRAYSIZE(state->repo_path), L"C:\\gitPrime\\log-changes-pane-test");
+
+    hwnd = CreateWindowExW(0, L"gitPrimeLogWindow", L"gitPrime Log Changes Pane Test", WS_OVERLAPPEDWINDOW,
+                           0, 0, 1100, 720, NULL, NULL, g_instance, state);
+    if (!hwnd || !state->changes_state || !state->changes_state->file_list) {
+        StringCchCopyW(g_test_failure_message, ARRAYSIZE(g_test_failure_message), L"Log changes pane test: failed to create the log window.");
+        if (hwnd) {
+            DestroyWindow(hwnd);
+        }
+        return FALSE;
+    }
+
+    changes = state->changes_state;
+    state->changes_height = 300;
+    layout_log_window(state);
+
+    test_fill_log_change_rows(state, 40);
+    finish_log_changes_load(state);
+    loaded_pane = log_test_child_height(hwnd, state->changes_group);
+    loaded_view = log_test_child_height(hwnd, changes->file_list);
+    if (!test_assert_true(loaded_pane == 300, L"Log changes pane test: the pane did not take the requested height.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(loaded_view > 100, L"Log changes pane test: the changes list was left as a strip while rows were loaded.")) {
+        goto cleanup;
+    }
+
+    SetScrollPos(changes->file_list, SB_VERT, 40, TRUE);
+    show_log_changes_loading(state, 1, L"Loading...");
+    layout_log_window(state);
+    if (!test_assert_true(log_test_child_height(hwnd, state->changes_group) == loaded_pane,
+                          L"Log changes pane test: the pane shrank while the next log entry was loading.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(log_test_child_height(hwnd, changes->file_list) == loaded_view,
+                          L"Log changes pane test: the changes list shrank while the next log entry was loading.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(GetScrollPos(changes->file_list, SB_VERT) == 0,
+                          L"Log changes pane test: the changes list kept the previous log entry's scroll offset.")) {
+        goto cleanup;
+    }
+
+    test_fill_log_change_rows(state, 6);
+    finish_log_changes_load(state);
+    if (!test_assert_true(log_test_child_height(hwnd, state->changes_group) == loaded_pane,
+                          L"Log changes pane test: loaded rows resized the pane.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true((GetWindowLongPtrW(state->changes_header, GWL_STYLE) & WS_VISIBLE) != 0,
+                          L"Log changes pane test: the changes header stayed hidden after rows loaded.")) {
+        goto cleanup;
+    }
+
+    test_set_log_changes_message(state, L"No file changes.");
+    finish_log_changes_load(state);
+    pane = log_test_child_height(hwnd, state->changes_group);
+    view = log_test_child_height(hwnd, changes->file_list);
+    if (!test_assert_true(pane > 0 && pane < loaded_pane / 2, L"Log changes pane test: an empty commit did not compact the pane.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(view > 0 && view < loaded_view / 2, L"Log changes pane test: an empty commit did not compact the changes list.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true((GetWindowLongPtrW(state->changes_header, GWL_STYLE) & WS_VISIBLE) == 0,
+                          L"Log changes pane test: the changes header stayed visible for an empty commit.")) {
+        goto cleanup;
+    }
+
+    show_log_changes_loading(state, 2, L"Loading...");
+    layout_log_window(state);
+    if (!test_assert_true(log_test_child_height(hwnd, state->changes_group) == loaded_pane,
+                          L"Log changes pane test: the pane did not come back after an empty commit.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(log_test_child_height(hwnd, changes->file_list) == loaded_view,
+                          L"Log changes pane test: the changes list did not come back after an empty commit.")) {
+        goto cleanup;
+    }
+
+    test_fill_log_change_rows(state, 40);
+    finish_log_changes_load(state);
+    if (!test_assert_true(log_test_child_height(hwnd, state->changes_group) == loaded_pane,
+                          L"Log changes pane test: the pane did not keep its height across a second log entry.")) {
+        goto cleanup;
+    }
+
+    ok = TRUE;
+
+cleanup:
+    DestroyWindow(hwnd);
+    return ok;
+}
+
 static int run_tests(void) {
     g_test_failure_message[0] = L'\0';
     if (!test_commit_message_ctrl_backspace_repro_and_fix()) {
@@ -5979,6 +6197,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_unquote_git_status_paths()) {
+        return report_test_failure();
+    }
+    if (!test_log_changes_pane_keeps_height()) {
         return report_test_failure();
     }
     return 0;
@@ -7601,6 +7822,37 @@ static void paint_log_graph_view(HWND hwnd, LogWindowState* state, HDC dc) {
     }
 }
 
+/* Every commit brings its own file list, so the changes view starts at the top instead of
+   inheriting the scroll offset left behind by the commit that was selected before. */
+static void log_changes_view_reset_scroll(LogWindowState* state) {
+    HWND list;
+
+    if (!state || !state->changes_state) {
+        return;
+    }
+    list = state->changes_state->file_list;
+    if (!list) {
+        return;
+    }
+    SetScrollPos(list, SB_VERT, 0, TRUE);
+    SetScrollPos(list, SB_HORZ, 0, TRUE);
+    state->changes_state->horizontal_scroll = 0;
+}
+
+/* Once the file rows are in place the changes pane can settle: compact for a commit with
+   nothing to show, otherwise the height the user chose. Without this the pane would keep
+   whatever size the loading step happened to leave behind. */
+static void finish_log_changes_load(LogWindowState* state) {
+    if (!state) {
+        return;
+    }
+    layout_log_window(state);
+    if (state->changes_state && state->changes_state->file_list) {
+        commit_changes_view_sync_scrollbar(state->changes_state->file_list, state->changes_state);
+        InvalidateRect(state->changes_state->file_list, NULL, TRUE);
+    }
+}
+
 static void show_log_changes_loading(LogWindowState* state, int index, const wchar_t* text) {
     CommitWindowState* changes;
     int row;
@@ -7612,6 +7864,7 @@ static void show_log_changes_loading(LogWindowState* state, int index, const wch
     changes = state->changes_state;
     changes->suppress_file_list_invalidate = TRUE;
     clear_commit_file_rows(changes);
+    log_changes_view_reset_scroll(state);
     changes->has_synthetic_headers = FALSE;
     if (index >= 0 && state->commits && (size_t)index < state->commit_count) {
         StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
@@ -8339,6 +8592,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
     changes = state->changes_state;
     changes->suppress_file_list_invalidate = TRUE;
     clear_commit_file_rows(changes);
+    log_changes_view_reset_scroll(state);
     changes->has_synthetic_headers = FALSE;
     StringCchCopyW(changes->history_commit_hash, ARRAYSIZE(changes->history_commit_hash), state->commits[index].hash);
 
@@ -8348,7 +8602,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
             commit_list_set_text(changes, row, 2, L"");
         }
         changes->suppress_file_list_invalidate = FALSE;
-        InvalidateRect(changes->file_list, NULL, TRUE);
+        finish_log_changes_load(state);
         return;
     }
 
@@ -8362,8 +8616,7 @@ static void load_log_commit_changes(LogWindowState* state, int index) {
     }
     free(entries);
     changes->suppress_file_list_invalidate = FALSE;
-    commit_changes_view_sync_scrollbar(changes->file_list, changes);
-    InvalidateRect(changes->file_list, NULL, TRUE);
+    finish_log_changes_load(state);
     if (entry_count > 0) {
         PostMessageW(changes->file_list, CHV_MSG_LOAD_VISIBLE_STATS, 0, 0);
     }
@@ -8536,9 +8789,12 @@ static void layout_log_window(LogWindowState* state) {
         state->changes_height = read_layout_int(GITPRIME_LOG_CHANGES_HEIGHT_VALUE, default_changes_height, 180, max_changes_height);
     }
     state->changes_height = clamp_log_changes_height_for_window(state->changes_height, height);
+    /* Only a commit that really has nothing to show collapses the pane. Rows that are still
+       loading (or that report a failure) keep the pane at the height the user chose, so
+       selecting a log entry no longer shrinks the changes list. */
     changes_empty = state->changes_state
         && state->changes_state->row_count == 1
-        && commit_row_is_placeholder(&state->changes_state->rows[0]);
+        && commit_row_is_empty_changes_state(&state->changes_state->rows[0]);
     changes_height = changes_empty ? 72 : state->changes_height;
     changes_header_height = state->changes_header ? (int)SendMessageW(state->changes_header, CHV_MSG_GET_HEIGHT, 0, 0) : 30;
 
@@ -8656,6 +8912,7 @@ static LRESULT CALLBACK log_window_proc(HWND hwnd, UINT message, WPARAM w_param,
             if (index == -2) {
                 if (state->changes_state) {
                     refresh_commit_status(state->changes_state);
+                    finish_log_changes_load(state);
                 }
             } else {
                 load_log_commit_changes(state, index);
