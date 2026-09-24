@@ -452,6 +452,9 @@ static HBITMAP g_menu_compare_bitmap;
 static HBITMAP g_menu_reset_bitmap;
 static HBITMAP g_menu_rebase_bitmap;
 static HBITMAP g_menu_refresh_bitmap;
+static HBITMAP g_menu_revert_bitmap;
+static HBITMAP g_menu_folder_bitmap;
+static HBITMAP g_menu_textfile_bitmap;
 static HIMAGELIST g_commit_checkbox_image_list;
 static int g_commit_checkbox_image_size;
 static const wchar_t* COMMIT_MESSAGE_SUPPRESS_NEXT_CTRL_CHAR_PROP = L"gitPrimeCommitSuppressNextCtrlChar";
@@ -513,6 +516,10 @@ static BOOL find_tortoisegit_proc_path(wchar_t* output, size_t output_count) {
 
 static BOOL find_tortoisegit_merge_path(wchar_t* output, size_t output_count) {
     return find_executable_path(L"TortoiseGitMerge.exe", L"TortoiseGit\\bin\\TortoiseGitMerge.exe", output, output_count);
+}
+
+static BOOL find_tortoisegiti_diff_path(wchar_t* output, size_t output_count) {
+    return find_executable_path(L"TortoiseGitIDiff.exe", L"TortoiseGit\\bin\\TortoiseGitIDiff.exe", output, output_count);
 }
 
 /* Shared night-theme roles: content surfaces sink below the page; selection stays visible. */
@@ -918,6 +925,7 @@ static void update_commit_submit_enabled(CommitWindowState* state) {
 
 static void normalize_commit_pathspec(wchar_t* path, size_t path_count);
 static const wchar_t* path_extension(const wchar_t* path);
+static BOOL is_image_file_path(const wchar_t* path);
 static BOOL run_git_redirect_files(const wchar_t* repo_path, const wchar_t* arguments, const wchar_t* stdin_file, const wchar_t* stdout_file, DWORD* exit_code);
 static BOOL get_file_size_from_worktree(const wchar_t* repo_path, const wchar_t* path, ULONGLONG* size_out);
 static BOOL get_blob_size_from_git(const wchar_t* repo_path, const wchar_t* revision, const wchar_t* path, ULONGLONG* size_out);
@@ -4861,6 +4869,60 @@ static BOOL launch_tortoisegitmerge_files(
     return TRUE;
 }
 
+/* TortoiseGitMerge cannot render pictures, so image pairs go to TortoiseGitIDiff. */
+static BOOL launch_tortoisegiti_diff_files(
+    HWND owner,
+    const wchar_t* left_file,
+    const wchar_t* left_name,
+    const wchar_t* right_file,
+    const wchar_t* right_name) {
+    wchar_t idiff_proc[MAX_PATH];
+    wchar_t cmdline[16000];
+    STARTUPINFOW startup_info;
+    PROCESS_INFORMATION process_info;
+    wchar_t* mutable_command;
+    BOOL ok;
+    (void)owner;
+
+    if (!left_file || !left_file[0] || !right_file || !right_file[0]) {
+        return FALSE;
+    }
+
+    if (!find_tortoisegiti_diff_path(idiff_proc, ARRAYSIZE(idiff_proc))) {
+        return FALSE;
+    }
+
+    if (FAILED(StringCchPrintfW(
+        cmdline,
+        ARRAYSIZE(cmdline),
+        L"\"%s\" /left:\"%s\" /lefttitle:\"%s\" /right:\"%s\" /righttitle:\"%s\"",
+        idiff_proc,
+        left_file,
+        left_name ? left_name : L"Base",
+        right_file,
+        right_name ? right_name : L"Working Tree"))) {
+        return FALSE;
+    }
+
+    ZeroMemory(&startup_info, sizeof(startup_info));
+    ZeroMemory(&process_info, sizeof(process_info));
+    startup_info.cb = sizeof(startup_info);
+    mutable_command = duplicate_wide(cmdline);
+    if (!mutable_command) {
+        return FALSE;
+    }
+
+    ok = CreateProcessW(NULL, mutable_command, NULL, NULL, FALSE, 0, NULL, NULL, &startup_info, &process_info);
+    free(mutable_command);
+    if (!ok) {
+        return FALSE;
+    }
+
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
+    return TRUE;
+}
+
 static BOOL write_wide_text_file_utf8(const wchar_t* path, const wchar_t* text) {
     FILE* file;
     int utf8_length;
@@ -5013,6 +5075,12 @@ static BOOL shell_open_commit_worktree_diff(HWND owner, const wchar_t* repo_path
             DeleteFileW(missing_mine_file);
         }
         return FALSE;
+    }
+
+    /* Pictures open in TortoiseGitIDiff; text and binary files keep TortoiseGitMerge. */
+    if (is_image_file_path(resolved_path)
+        && launch_tortoisegiti_diff_files(owner, base_file, base_name, mine_file, mine_name)) {
+        return TRUE;
     }
 
     if (!launch_tortoisegitmerge_files(owner, base_file, base_name, mine_file, mine_name)) {
@@ -9188,7 +9256,7 @@ static void show_log_context_menu(LogWindowState* state, int x, int y) {
         append_icon_menu_item(menu, ID_LOG_CONTEXT_CREATE_BRANCH, L"Create branch here", MF_STRING, get_app_menu_bitmap(&g_menu_switch_bitmap, L"icons\\switch.ico"));
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
-    append_icon_menu_item(menu, ID_LOG_CONTEXT_REFRESH, L"Refresh", MF_STRING, get_app_menu_bitmap(&g_menu_refresh_bitmap, L"icons\\showlog.ico"));
+    append_icon_menu_item(menu, ID_LOG_CONTEXT_REFRESH, L"Refresh", MF_STRING, get_app_menu_bitmap(&g_menu_refresh_bitmap, L"icons\\refresh.ico"));
 
     SetForegroundWindow(state->hwnd);
     command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, state->hwnd, NULL);
@@ -9449,6 +9517,31 @@ static const wchar_t* path_extension(const wchar_t* path) {
         return L"";
     }
     return dot;
+}
+
+static BOOL is_image_file_path(const wchar_t* path) {
+    static const wchar_t* const image_extensions[] = {
+        L".bmp", L".dib", L".emf", L".gif", L".ico", L".jfif", L".jpe", L".jpeg",
+        L".jpg", L".png", L".tif", L".tiff", L".webp", L".wmf"
+    };
+    const wchar_t* extension;
+    size_t i;
+
+    if (!path || !path[0]) {
+        return FALSE;
+    }
+
+    extension = path_extension(path);
+    if (!extension || !extension[0]) {
+        return FALSE;
+    }
+
+    for (i = 0; i < ARRAYSIZE(image_extensions); ++i) {
+        if (_wcsicmp(extension, image_extensions[i]) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 static const wchar_t* commit_status_caption_with_stats(const wchar_t* code, int added_lines, int removed_lines) {
@@ -12669,6 +12762,14 @@ static void open_selected_commit_file_diff(CommitWindowState* state, int index) 
         return;
     }
 
+    /* Edited pictures compare in TortoiseGitIDiff rather than the TortoiseGitProc diff dialog. */
+    if (is_image_file_path(path)) {
+        if (!shell_open_commit_worktree_diff(state->hwnd, state->repo_path, L"HEAD", path)) {
+            show_error_message(state->hwnd, L"Diff", L"Unable to open the file diff.");
+        }
+        return;
+    }
+
     if (!launch_tortoisegit_diff_window(state->repo_path, path)) {
         show_error_message(state->hwnd, L"Diff", L"Unable to launch TortoiseGit diff.");
     }
@@ -12771,7 +12872,224 @@ static void open_commit_item_folder(CommitWindowState* state, int index) {
     }
 }
 
-static BOOL revert_commit_item(CommitWindowState* state, int index, BOOL* had_unversioned) {
+typedef struct {
+    wchar_t** paths;
+    size_t count;
+    size_t capacity;
+} RevertNewPathList;
+
+static void revert_new_path_list_free(RevertNewPathList* list) {
+    size_t i;
+
+    if (!list) {
+        return;
+    }
+    for (i = 0; i < list->count; ++i) {
+        free(list->paths[i]);
+    }
+    free(list->paths);
+    list->paths = NULL;
+    list->count = 0;
+    list->capacity = 0;
+}
+
+static BOOL revert_new_path_list_append(RevertNewPathList* list, const wchar_t* path) {
+    wchar_t** grown;
+    wchar_t* copy;
+    size_t new_capacity;
+
+    if (!list || !path || !path[0]) {
+        return FALSE;
+    }
+
+    if (list->count == list->capacity) {
+        new_capacity = list->capacity ? list->capacity * 2 : 16;
+        grown = (wchar_t**)realloc(list->paths, new_capacity * sizeof(wchar_t*));
+        if (!grown) {
+            return FALSE;
+        }
+        list->paths = grown;
+        list->capacity = new_capacity;
+    }
+
+    copy = duplicate_commit_path(path);
+    if (!copy) {
+        return FALSE;
+    }
+
+    list->paths[list->count++] = copy;
+    return TRUE;
+}
+
+static BOOL delete_worktree_path(const wchar_t* path) {
+    WIN32_FIND_DATAW find_data;
+    DWORD attributes;
+    HANDLE find;
+    wchar_t pattern[4096];
+
+    if (!path || !path[0]) {
+        return TRUE;
+    }
+
+    attributes = GetFileAttributesW(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        return TRUE;
+    }
+
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        if ((attributes & FILE_ATTRIBUTE_READONLY) != 0) {
+            SetFileAttributesW(path, attributes & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+        }
+        if (DeleteFileW(path)) {
+            return TRUE;
+        }
+        return GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES;
+    }
+
+    if (FAILED(StringCchPrintfW(pattern, ARRAYSIZE(pattern), L"%s\\*", path))) {
+        return FALSE;
+    }
+
+    find = FindFirstFileW(pattern, &find_data);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            wchar_t child[4096];
+
+            if (wcscmp(find_data.cFileName, L".") == 0 || wcscmp(find_data.cFileName, L"..") == 0) {
+                continue;
+            }
+            if (FAILED(StringCchPrintfW(child, ARRAYSIZE(child), L"%s\\%s", path, find_data.cFileName))
+                || !delete_worktree_path(child)) {
+                FindClose(find);
+                return FALSE;
+            }
+        } while (FindNextFileW(find, &find_data));
+        FindClose(find);
+    }
+
+    if (RemoveDirectoryW(path)) {
+        return TRUE;
+    }
+    return GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES;
+}
+
+static void prune_empty_commit_folders(const wchar_t* repo_path, const wchar_t* absolute_path) {
+    wchar_t folder[4096];
+    wchar_t* separator;
+    size_t repo_length;
+
+    if (!repo_path || !repo_path[0] || !absolute_path || !absolute_path[0]) {
+        return;
+    }
+    if (FAILED(StringCchCopyW(folder, ARRAYSIZE(folder), absolute_path))) {
+        return;
+    }
+
+    repo_length = wcslen(repo_path);
+    separator = wcsrchr(folder, L'\\');
+    if (!separator) {
+        return;
+    }
+    *separator = L'\0';
+
+    while (folder[0]
+        && _wcsicmp(folder, repo_path) != 0
+        && _wcsnicmp(folder, repo_path, repo_length) == 0
+        && folder[repo_length] == L'\\') {
+        if (!RemoveDirectoryW(folder)) {
+            return;
+        }
+        separator = wcsrchr(folder, L'\\');
+        if (!separator) {
+            return;
+        }
+        *separator = L'\0';
+    }
+}
+
+/* New files are not part of HEAD, so git restore cannot touch them. Unstage any
+   staged copy first, then delete the worktree file the caller approved. */
+static BOOL unstage_reverted_new_files(CommitWindowState* state, const RevertNewPathList* list) {
+    wchar_t pathspec_file[MAX_PATH];
+    wchar_t quoted_pathspec_file[MAX_PATH * 2];
+    wchar_t args[4096];
+    wchar_t* output = NULL;
+    DWORD exit_code = 1;
+    FILE* pathspec;
+    size_t i;
+    BOOL ok;
+
+    if (!state || !list || list->count == 0) {
+        return TRUE;
+    }
+    if (!make_temp_file_path(L"gpr", pathspec_file, ARRAYSIZE(pathspec_file))) {
+        return FALSE;
+    }
+
+    pathspec = _wfopen(pathspec_file, L"wb");
+    if (!pathspec) {
+        DeleteFileW(pathspec_file);
+        return FALSE;
+    }
+
+    for (i = 0; i < list->count; ++i) {
+        wchar_t literal[2200];
+
+        if (FAILED(StringCchPrintfW(literal, ARRAYSIZE(literal), L":(literal)%s", list->paths[i]))
+            || !write_utf8_pathspec(pathspec, literal)) {
+            break;
+        }
+    }
+    fclose(pathspec);
+
+    if (i < list->count
+        || !quote_argument(pathspec_file, quoted_pathspec_file, ARRAYSIZE(quoted_pathspec_file))
+        || FAILED(StringCchPrintfW(
+            args,
+            ARRAYSIZE(args),
+            L"rm -f -q --ignore-unmatch --cached --pathspec-from-file=%s --pathspec-file-nul",
+            quoted_pathspec_file))) {
+        DeleteFileW(pathspec_file);
+        return FALSE;
+    }
+
+    ok = run_git_capture(state->repo_path, args, &output, &exit_code) && exit_code == 0;
+    free(output);
+    DeleteFileW(pathspec_file);
+    return ok;
+}
+
+static void delete_reverted_new_files(CommitWindowState* state, const RevertNewPathList* list) {
+    size_t i;
+    BOOL ok = TRUE;
+
+    if (!state || !list || list->count == 0) {
+        return;
+    }
+
+    if (!unstage_reverted_new_files(state, list)) {
+        ok = FALSE;
+    }
+
+    for (i = 0; i < list->count; ++i) {
+        wchar_t absolute_path[4096];
+
+        if (!resolve_commit_item_absolute_path(state, list->paths[i], absolute_path, ARRAYSIZE(absolute_path))) {
+            ok = FALSE;
+            continue;
+        }
+        if (!delete_worktree_path(absolute_path)) {
+            ok = FALSE;
+        }
+        prune_empty_commit_folders(state->repo_path, absolute_path);
+    }
+
+    if (!ok) {
+        show_error_message(state->hwnd, L"Revert Failed", L"Unable to delete some of the selected new files.");
+    }
+}
+
+static BOOL revert_commit_item(CommitWindowState* state, int index, RevertNewPathList* new_files) {
     wchar_t path[2048];
     wchar_t quoted_path[4096];
     wchar_t args[4608];
@@ -12786,8 +13104,9 @@ static BOOL revert_commit_item(CommitWindowState* state, int index, BOOL* had_un
     status_text[0] = L'\0';
     commit_list_get_text(state, index, 2, status_text, ARRAYSIZE(status_text));
     if (_wcsicmp(status_text, L"ADD") == 0) {
-        if (had_unversioned) {
-            *had_unversioned = TRUE;
+        if (new_files && !revert_new_path_list_append(new_files, path)) {
+            show_error_message(state->hwnd, L"Revert Failed", L"Unable to track the selected new files for deletion.");
+            return FALSE;
         }
         return TRUE;
     }
@@ -12812,29 +13131,37 @@ static BOOL revert_commit_item(CommitWindowState* state, int index, BOOL* had_un
 }
 
 static void revert_selected_commit_items(CommitWindowState* state) {
+    RevertNewPathList new_files;
     int index;
-    BOOL had_unversioned;
 
     if (!state || !state->file_list) {
         return;
     }
 
-    had_unversioned = FALSE;
+    ZeroMemory(&new_files, sizeof(new_files));
+
     index = commit_list_next_selected(state, -1);
     if (index < 0) {
         return;
     }
 
     while (index >= 0) {
-        if (!revert_commit_item(state, index, &had_unversioned)) {
+        if (!revert_commit_item(state, index, &new_files)) {
+            revert_new_path_list_free(&new_files);
             return;
         }
         index = commit_list_next_selected(state, index);
     }
 
-    if (had_unversioned) {
-        MessageBoxW(state->hwnd, L"Unversioned files were skipped by Revert.", APP_TITLE, MB_OK | MB_ICONINFORMATION);
+    if (new_files.count > 0
+        && MessageBoxW(
+            state->hwnd,
+            L"Are you sure you want to delete these new files?",
+            APP_TITLE,
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
+        delete_reverted_new_files(state, &new_files);
     }
+    revert_new_path_list_free(&new_files);
 
     refresh_commit_status(state);
 }
@@ -13026,17 +13353,17 @@ static void show_commit_list_context_menu(CommitWindowState* state, int x, int y
         return;
     }
     if (has_actionable_selection && state->read_only_history) {
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_COMPARE_WORKTREE, L"Compare with Working Tree");
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_OPEN_FOLDER, L"Open Folder");
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_COPY_AS_TEXT, L"Copy Info As Text");
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_COMPARE_WORKTREE, L"Compare with Working Tree", MF_STRING, get_app_menu_bitmap(&g_menu_compare_bitmap, L"icons\\compare.ico"));
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_OPEN_FOLDER, L"Open Folder", MF_STRING, get_app_menu_bitmap(&g_menu_folder_bitmap, L"icons\\folder.ico"));
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_COPY_AS_TEXT, L"Copy Info As Text", MF_STRING, get_app_menu_bitmap(&g_menu_textfile_bitmap, L"icons\\textfile.ico"));
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     } else if (has_actionable_selection) {
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_REVERT, L"Revert");
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_OPEN_FOLDER, L"Open Folder");
-        AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_COPY_AS_TEXT, L"Copy Info As Text");
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_REVERT, L"Revert", MF_STRING, get_app_menu_bitmap(&g_menu_revert_bitmap, L"icons\\revert.ico"));
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_OPEN_FOLDER, L"Open Folder", MF_STRING, get_app_menu_bitmap(&g_menu_folder_bitmap, L"icons\\folder.ico"));
+        append_icon_menu_item(menu, ID_COMMIT_CONTEXT_COPY_AS_TEXT, L"Copy Info As Text", MF_STRING, get_app_menu_bitmap(&g_menu_textfile_bitmap, L"icons\\textfile.ico"));
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
-    AppendMenuW(menu, MF_STRING, ID_COMMIT_CONTEXT_REFRESH, L"Refresh");
+    append_icon_menu_item(menu, ID_COMMIT_CONTEXT_REFRESH, L"Refresh", MF_STRING, get_app_menu_bitmap(&g_menu_refresh_bitmap, L"icons\\refresh.ico"));
 
     SetForegroundWindow(state->hwnd);
     command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, state->hwnd, NULL);
