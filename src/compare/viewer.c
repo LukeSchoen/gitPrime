@@ -1753,8 +1753,8 @@ static LRESULT CALLBACK diff_view_proc(HWND hwnd, UINT message, WPARAM w_param, 
             HDC memory = CreateCompatibleDC(dc);
             HGDIOBJ old_bitmap = SelectObject(memory, state->back_bitmap);
             diff_paint_view(state, memory, &client);
-            SelectObject(memory, old_bitmap);
             BitBlt(dc, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
+            SelectObject(memory, old_bitmap);
             DeleteDC(memory);
         } else {
             diff_paint_view(state, dc, &client);
