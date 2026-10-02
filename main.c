@@ -204,6 +204,7 @@ static const IID GITPRIME_IID_NULL = { 0x00000000, 0x0000, 0x0000, { 0x00, 0x00,
 #define ID_LOG_CONTEXT_SWITCH 40108
 #define ID_LOG_CONTEXT_CREATE_BRANCH 40109
 #define ID_LOG_CONTEXT_DELETE_BRANCH 40110
+#define ID_LOG_CONTEXT_FETCH 40111
 #define IDC_COMMIT_CHANGES_HEADER 1130
 #define IDC_COMMIT_FILTER_ICON 1131
 #define IDT_COMMIT_FILTER_REFRESH 50001
@@ -447,6 +448,7 @@ static HBRUSH g_commit_filter_idle_brush;
 static HBITMAP g_menu_commit_bitmap;
 static HBITMAP g_menu_push_bitmap;
 static HBITMAP g_menu_pull_bitmap;
+static HBITMAP g_menu_fetch_bitmap;
 static HBITMAP g_menu_switch_bitmap;
 static HBITMAP g_menu_compare_bitmap;
 static HBITMAP g_menu_reset_bitmap;
@@ -649,6 +651,7 @@ static void show_log_changes_loading(LogWindowState* state, int index, const wch
 static void finish_log_changes_load(LogWindowState* state);
 static void load_visible_history_numstats(CommitWindowState* state, HWND hwnd);
 static void load_log_entries(LogWindowState* state);
+static void build_log_context_menu(LogWindowState* state, HMENU menu);
 static void show_log_context_menu(LogWindowState* state, int x, int y);
 static BOOL run_repo_operation_with_output(HWND owner, const wchar_t* repo_path, const wchar_t* title, const wchar_t* arguments);
 typedef enum PreferredAppMode {
@@ -6113,10 +6116,10 @@ static void test_set_log_changes_message(LogWindowState* state, const wchar_t* t
     }
 }
 
-/* The Show Log changes pane keeps the height the user gave it. Selecting another log entry
-   shows a loading row first, and that row used to look like "this commit has no changes",
-   which collapsed the pane to its compact strip on every selection and left the file list a
-   sliver you had to scroll through one row at a time. */
+/* The Show Log changes pane always keeps the height the user gave it. A log entry that is
+   still loading used to look like "this commit has no changes" and collapse the pane, and an
+   entry that really had no changes still collapsed it; both left the file list a sliver you
+   had to scroll through one row at a time. The pane must never resize under the pointer. */
 static BOOL test_log_changes_pane_keeps_height(void) {
     HWND hwnd;
     LogWindowState* state;
@@ -6193,25 +6196,25 @@ static BOOL test_log_changes_pane_keeps_height(void) {
     finish_log_changes_load(state);
     pane = log_test_child_height(hwnd, state->changes_group);
     view = log_test_child_height(hwnd, changes->file_list);
-    if (!test_assert_true(pane > 0 && pane < loaded_pane / 2, L"Log changes pane test: an empty commit did not compact the pane.")) {
+    if (!test_assert_true(pane == loaded_pane, L"Log changes pane test: an empty commit resized the pane.")) {
         goto cleanup;
     }
-    if (!test_assert_true(view > 0 && view < loaded_view / 2, L"Log changes pane test: an empty commit did not compact the changes list.")) {
+    if (!test_assert_true(view == loaded_view, L"Log changes pane test: an empty commit resized the changes list.")) {
         goto cleanup;
     }
-    if (!test_assert_true((GetWindowLongPtrW(state->changes_header, GWL_STYLE) & WS_VISIBLE) == 0,
-                          L"Log changes pane test: the changes header stayed visible for an empty commit.")) {
+    if (!test_assert_true((GetWindowLongPtrW(state->changes_header, GWL_STYLE) & WS_VISIBLE) != 0,
+                          L"Log changes pane test: the changes header was hidden for an empty commit.")) {
         goto cleanup;
     }
 
     show_log_changes_loading(state, 2, L"Loading...");
     layout_log_window(state);
     if (!test_assert_true(log_test_child_height(hwnd, state->changes_group) == loaded_pane,
-                          L"Log changes pane test: the pane did not come back after an empty commit.")) {
+                          L"Log changes pane test: the pane resized after an empty commit.")) {
         goto cleanup;
     }
     if (!test_assert_true(log_test_child_height(hwnd, changes->file_list) == loaded_view,
-                          L"Log changes pane test: the changes list did not come back after an empty commit.")) {
+                          L"Log changes pane test: the changes list resized after an empty commit.")) {
         goto cleanup;
     }
 
@@ -6226,6 +6229,105 @@ static BOOL test_log_changes_pane_keeps_height(void) {
 
 cleanup:
     DestroyWindow(hwnd);
+    return ok;
+}
+
+/* The working tree row's context menu is the only place the log window offers its commit
+   action, and that action leads the menu. The working tree commit icon has to read green
+   (the TortoiseGit commit tone) instead of the old orange, and a working Fetch entry has to
+   sit directly under it carrying the TortoiseGit fetch arrow. */
+static BOOL test_log_worktree_context_menu(void) {
+    LogWindowState state;
+    HMENU menu;
+    MENUITEMINFOW item;
+    DIBSECTION dib;
+    wchar_t text[64];
+    int green_pixels = 0;
+    int orange_pixels = 0;
+    int pixel_count;
+    int i;
+    BOOL ok = FALSE;
+
+    ZeroMemory(&state, sizeof(state));
+    state.selected_index = -2;
+
+    menu = CreatePopupMenu();
+    if (!test_assert_true(menu != NULL, L"Log working tree menu test: unable to create the context menu.")) {
+        return FALSE;
+    }
+    build_log_context_menu(&state, menu);
+
+    if (!test_assert_true(GetMenuItemCount(menu) == 4,
+                          L"Log working tree menu test: the working tree menu is not Commit, Fetch, a separator and Refresh.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(GetMenuStringW(menu, 0, text, ARRAYSIZE(text), MF_BYPOSITION) > 0 && wcscmp(text, L"Commit") == 0,
+                          L"Log working tree menu test: the working tree menu does not lead with Commit.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(GetMenuStringW(menu, 1, text, ARRAYSIZE(text), MF_BYPOSITION) > 0 && wcscmp(text, L"Fetch") == 0,
+                          L"Log working tree menu test: Fetch is not sitting directly under Commit.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true((GetMenuState(menu, 2, MF_BYPOSITION) & MF_SEPARATOR) != 0,
+                          L"Log working tree menu test: the separator under Fetch went missing.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(GetMenuStringW(menu, 3, text, ARRAYSIZE(text), MF_BYPOSITION) > 0 && wcscmp(text, L"Refresh") == 0,
+                          L"Log working tree menu test: Refresh no longer closes the working tree menu.")) {
+        goto cleanup;
+    }
+    if (!test_assert_true(GetMenuItemID(menu, 0) == ID_LOG_CONTEXT_COMMIT && GetMenuItemID(menu, 1) == ID_LOG_CONTEXT_FETCH,
+                          L"Log working tree menu test: the working tree menu commands are not wired to Commit and Fetch.")) {
+        goto cleanup;
+    }
+
+    ZeroMemory(&item, sizeof(item));
+    item.cbSize = sizeof(item);
+    item.fMask = MIIM_BITMAP;
+    if (!test_assert_true(GetMenuItemInfoW(menu, 1, TRUE, &item) && item.hbmpItem != NULL,
+                          L"Log working tree menu test: Fetch has no icon.")) {
+        goto cleanup;
+    }
+    ZeroMemory(&item, sizeof(item));
+    item.cbSize = sizeof(item);
+    item.fMask = MIIM_BITMAP;
+    if (!test_assert_true(GetMenuItemInfoW(menu, 0, TRUE, &item) && item.hbmpItem != NULL,
+                          L"Log working tree menu test: Commit has no icon.")) {
+        goto cleanup;
+    }
+
+    ZeroMemory(&dib, sizeof(dib));
+    if (!test_assert_true(GetObjectW(item.hbmpItem, sizeof(dib), &dib) == (int)sizeof(dib) && dib.dsBm.bmBits != NULL,
+                          L"Log working tree menu test: unable to read the commit menu icon pixels.")) {
+        goto cleanup;
+    }
+    pixel_count = dib.dsBm.bmWidth * dib.dsBm.bmHeight;
+    for (i = 0; i < pixel_count; ++i) {
+        DWORD pixel = ((DWORD*)dib.dsBm.bmBits)[i];
+        int alpha = (int)(pixel >> 24);
+        int red = (int)((pixel >> 16) & 0xFF);
+        int green = (int)((pixel >> 8) & 0xFF);
+        int blue = (int)(pixel & 0xFF);
+
+        if (alpha < 40) {
+            continue;
+        }
+        if (green > red + 20 && green > blue + 20) {
+            ++green_pixels;
+        } else if (red > green + 20 && red > blue + 20) {
+            ++orange_pixels;
+        }
+    }
+    if (!test_assert_true(green_pixels > 0 && green_pixels > orange_pixels * 4,
+                          L"Log working tree menu test: the commit icon is not the green TortoiseGit tone.")) {
+        goto cleanup;
+    }
+
+    ok = TRUE;
+
+cleanup:
+    DestroyMenu(menu);
     return ok;
 }
 
@@ -6268,6 +6370,9 @@ static int run_tests(void) {
         return report_test_failure();
     }
     if (!test_log_changes_pane_keeps_height()) {
+        return report_test_failure();
+    }
+    if (!test_log_worktree_context_menu()) {
         return report_test_failure();
     }
     return 0;
@@ -7907,9 +8012,9 @@ static void log_changes_view_reset_scroll(LogWindowState* state) {
     state->changes_state->horizontal_scroll = 0;
 }
 
-/* Once the file rows are in place the changes pane can settle: compact for a commit with
-   nothing to show, otherwise the height the user chose. Without this the pane would keep
-   whatever size the loading step happened to leave behind. */
+/* Once the file rows are in place the changes pane can settle back to the height the user
+   chose. This runs for every finished load, including a commit with nothing to show, so the
+   pane never keeps whatever size the loading step happened to leave behind. */
 static void finish_log_changes_load(LogWindowState* state) {
     if (!state) {
         return;
@@ -8846,7 +8951,6 @@ static void layout_log_window(LogWindowState* state) {
     int filter_x;
     int changes_height;
     int changes_header_height;
-    BOOL changes_empty;
 
     GetClientRect(state->hwnd, &client);
     width = client.right - client.left;
@@ -8857,13 +8961,10 @@ static void layout_log_window(LogWindowState* state) {
         state->changes_height = read_layout_int(GITPRIME_LOG_CHANGES_HEIGHT_VALUE, default_changes_height, 180, max_changes_height);
     }
     state->changes_height = clamp_log_changes_height_for_window(state->changes_height, height);
-    /* Only a commit that really has nothing to show collapses the pane. Rows that are still
-       loading (or that report a failure) keep the pane at the height the user chose, so
-       selecting a log entry no longer shrinks the changes list. */
-    changes_empty = state->changes_state
-        && state->changes_state->row_count == 1
-        && commit_row_is_empty_changes_state(&state->changes_state->rows[0]);
-    changes_height = changes_empty ? 72 : state->changes_height;
+    /* The pane always keeps the height the user gave it. Selecting a log entry (whether it
+       loads rows, reports a failure, or has nothing to show) leaves the pane and its header
+       exactly where they were, so the window never resizes under the pointer. */
+    changes_height = state->changes_height;
     changes_header_height = state->changes_header ? (int)SendMessageW(state->changes_header, CHV_MSG_GET_HEIGHT, 0, 0) : 30;
 
     filter_width = min(300, max(170, width / 4));
@@ -8874,12 +8975,10 @@ static void layout_log_window(LogWindowState* state) {
     MoveWindow(GetDlgItem(state->hwnd, IDC_LOG_REFRESH), width - button_width - gap, gap, button_width, header_height, TRUE);
     MoveWindow(state->list, gap, header_height + (gap * 2), width - (gap * 2), height - changes_height - header_height - (gap * 4), TRUE);
     MoveWindow(state->changes_group, gap, height - changes_height - gap, width - (gap * 2), changes_height, TRUE);
-    ShowWindow(state->changes_header, changes_empty ? SW_HIDE : SW_SHOWNA);
-    if (!changes_empty) {
-        MoveWindow(state->changes_header, gap + 10, height - changes_height + 18, width - (gap * 2) - 20, changes_header_height, TRUE);
-    }
+    ShowWindow(state->changes_header, SW_SHOWNA);
+    MoveWindow(state->changes_header, gap + 10, height - changes_height + 18, width - (gap * 2) - 20, changes_header_height, TRUE);
     if (state->changes_state) {
-        int view_y = height - changes_height + (changes_empty ? 24 : 18 + changes_header_height);
+        int view_y = height - changes_height + 18 + changes_header_height;
         MoveWindow(state->changes_state->file_list, gap + 10, view_y, width - (gap * 2) - 20, height - gap - view_y - 10, TRUE);
         commit_changes_view_sync_scrollbar(state->changes_state->file_list, state->changes_state);
     }
@@ -9220,18 +9319,14 @@ static BOOL confirm_selected_log_operation(LogWindowState* state, const wchar_t*
     return MessageBoxW(state->hwnd, message, APP_TITLE, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
 
-static void show_log_context_menu(LogWindowState* state, int x, int y) {
-    HMENU menu;
-    UINT command;
+/* Builds the log window's context menu for the current selection. Kept apart from the
+   tracking call so the smoke test can inspect the same menu the user sees. */
+static void build_log_context_menu(LogWindowState* state, HMENU menu) {
     BOOL selected_worktree;
     BOOL selected_commit;
     BOOL selected_commit_has_branch;
 
-    if (!state) {
-        return;
-    }
-    menu = CreatePopupMenu();
-    if (!menu) {
+    if (!state || !menu) {
         return;
     }
     selected_worktree = (state->selected_index == -2);
@@ -9240,6 +9335,7 @@ static void show_log_context_menu(LogWindowState* state, int x, int y) {
 
     if (selected_worktree) {
         append_icon_menu_item(menu, ID_LOG_CONTEXT_COMMIT, L"Commit", MF_STRING, get_app_menu_bitmap(&g_menu_commit_bitmap, L"icons\\commit.ico"));
+        append_icon_menu_item(menu, ID_LOG_CONTEXT_FETCH, L"Fetch", MF_STRING, get_app_menu_bitmap(&g_menu_fetch_bitmap, L"icons\\fetch.ico"));
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
     if (selected_commit_has_branch) {
@@ -9257,6 +9353,22 @@ static void show_log_context_menu(LogWindowState* state, int x, int y) {
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
     append_icon_menu_item(menu, ID_LOG_CONTEXT_REFRESH, L"Refresh", MF_STRING, get_app_menu_bitmap(&g_menu_refresh_bitmap, L"icons\\refresh.ico"));
+}
+
+static void show_log_context_menu(LogWindowState* state, int x, int y) {
+    HMENU menu;
+    UINT command;
+    BOOL selected_commit;
+
+    if (!state) {
+        return;
+    }
+    menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
+    selected_commit = (state->selected_index >= 0 && (size_t)state->selected_index < state->commit_count);
+    build_log_context_menu(state, menu);
 
     SetForegroundWindow(state->hwnd);
     command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, state->hwnd, NULL);
@@ -9274,6 +9386,10 @@ static void show_log_context_menu(LogWindowState* state, int x, int y) {
         }
     } else if (command == ID_LOG_CONTEXT_PUSH) {
         if (run_git_push_advanced(state->hwnd, state->repo_path)) {
+            load_log_entries(state);
+        }
+    } else if (command == ID_LOG_CONTEXT_FETCH) {
+        if (run_repo_operation_with_output(state->hwnd, state->repo_path, L"Fetch", L"fetch")) {
             load_log_entries(state);
         }
     } else if (command == ID_LOG_CONTEXT_PULL) {
