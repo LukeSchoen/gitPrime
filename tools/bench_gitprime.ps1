@@ -337,8 +337,8 @@ if ($BuildBaseline) {
     $cpc = Join-Path $root 'cpc.exe'
     $shim = Join-Path $root 'cpc_shims'
     & $cpc -std=c11 -O2 -DUNICODE -D_UNICODE -DGITPRIME_BASELINE_DIFFSTATS `
-        -I"$shim" -I"$shim\winapi" -L"$shim\lib" `
-        -x c (Join-Path $root 'main.c') `
+        -I"$root" -I"$shim" -I"$shim\winapi" -L"$shim\lib" `
+        -x c (Join-Path $root 'src\main.c') `
         -ladvapi32 -lcomctl32 -lshell32 -lshlwapi -luser32 -lgdi32 -lole32 -loleaut32 -lwindowscodecs -ldwmapi `
         -o $BaselineExe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $BaselineExe)) {

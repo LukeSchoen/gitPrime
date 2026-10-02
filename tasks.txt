@@ -1,3 +1,13 @@
+Done:
+- Replace the TortoiseGitMerge compare with gitPrime's own compare viewer:
+  own night colour scheme, ignore-whitespace / ignore-all-whitespace /
+  ignore-case toggles, show-whitespace, word wrap, unified view, prev/next
+  difference navigation, reload, repository file list, and a binary or
+  oversized-file notice.
+- Split main.c into src/ with shared/ and per-section folders (commit/, log/,
+  clone/, compare/, install/, tests/, bench/, app/).
+
+Backlog:
 1. optimize performance for cases where
 there are lots of index/file removals
 

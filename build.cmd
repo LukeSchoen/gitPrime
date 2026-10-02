@@ -12,7 +12,7 @@ set "SHIM_DIR=%~dp0cpc_shims"
 set "SHIM_INC=-I%SHIM_DIR% -I%SHIM_DIR%\\winapi"
 set "SHIM_LIB=-L%SHIM_DIR%\\lib"
 
-"%CPC_EXE%" -std=c11 -O2 -DUNICODE -D_UNICODE -municode %SHIM_INC% %SHIM_LIB% -x c "%~dp0main.c" -ladvapi32 -lcomctl32 -lshell32 -lshlwapi -luser32 -lgdi32 -lole32 -loleaut32 -lwindowscodecs -ldwmapi -o "%~dp0gitPrime.exe"
+"%CPC_EXE%" -std=c11 -O2 -DUNICODE -D_UNICODE -municode -I%~dp0 %SHIM_INC% %SHIM_LIB% -x c "%~dp0src\main.c" -ladvapi32 -lcomctl32 -lshell32 -lshlwapi -luser32 -lgdi32 -lole32 -loleaut32 -lwindowscodecs -ldwmapi -o "%~dp0gitPrime.exe"
 if errorlevel 1 (
   echo Build failed.
   exit /b 1

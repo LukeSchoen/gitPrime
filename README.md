@@ -28,7 +28,54 @@ Outside a Git repo you get:
 - `About`
 
 The app also has command support for push, pull, switch, reset, rebase, and
-compare workflows. Some compare/diff paths use TortoiseGit when it is installed.
+compare workflows. Compare/diff now uses gitPrime's own viewer instead of
+TortoiseGitMerge.
+
+## Compare
+
+Right-click a changed file in the commit window or a commit in the log window
+and choose `Compare with Working Tree` to open gitPrime's compare window.
+
+The viewer is side-by-side, with line numbers and the app's own night colour
+scheme. It supports:
+
+- `Ignore whitespace` and `Ignore all ws` toggles that hide whitespace-only
+  changes
+- `Ignore case`
+- `Show whitespace` to reveal spaces and tabs
+- `Word wrap` and a `Unified` single-pane mode
+- Previous/Next difference navigation with a difference counter
+- Reliability: `Reload` (F5), a draggable repository file list, and a simple
+  binary/oversized-file notice instead of a bogus text diff
+
+The same engine is available from the command line:
+
+```bat
+gitPrime.exe diff <left-file> <right-file> [left-title] [right-title]
+gitPrime.exe diffreport <left-file> <right-file> [ignore-ws|ignore-all-ws]
+```
+
+`diffreport` prints an `anchors=/changeRows=/lines=` summary without opening a
+window, which is handy for scripts and tests.
+
+## Source Layout
+
+`src/main.c` is the module map; the code lives in sections:
+
+```text
+src/shared/    theme, fonts, controls, process helpers, explorer interop
+src/commit/    commit window (records, view, staging, execution, menus)
+src/log/       show-log window (model, graph render, changes pane, menu)
+src/clone/     clone window
+src/compare/   compare/diff viewer and repository compare
+src/install/   shell menu registration
+src/tests/     built-in smoke tests
+src/bench/     benchmark entry points
+src/app/       window loop, window launch helpers, command dispatch, entry
+```
+
+The modules are compiled as one ordered unity build so the shared `static`
+helpers keep working exactly as they did in the old single file.
 
 ## Why gitPrime Exists
 
@@ -119,6 +166,8 @@ gitPrime.exe switch <path>
 gitPrime.exe reset <path>
 gitPrime.exe rebase <path>
 gitPrime.exe compareworktree <path>
+gitPrime.exe diff <left-file> <right-file> [left-title] [right-title]
+gitPrime.exe diffreport <left-file> <right-file> [ignore-ws|ignore-all-ws]
 gitPrime.exe benchstatus <path>
 gitPrime.exe benchlog <path> [commit-count]
 ```
