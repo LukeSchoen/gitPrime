@@ -2306,6 +2306,7 @@ static LRESULT CALLBACK diff_window_proc(HWND hwnd, UINT message, WPARAM w_param
 
         apply_ui_font(hwnd);
         apply_dark_theme_to_control(state->file_list, L"DarkMode_Explorer");
+        apply_dark_theme_to_control(state->view, L"DarkMode_Explorer");
         diff_sync_toggles(state);
         diff_lay_out(state);
 
