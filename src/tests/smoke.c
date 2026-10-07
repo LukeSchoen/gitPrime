@@ -854,8 +854,8 @@ cleanup:
 }
 
 /* The working tree row's context menu is the only place the log window offers its commit
-   action, and that action leads the menu. The working tree commit icon has to read green
-   (the TortoiseGit commit tone) instead of the old orange, and a working Fetch entry has to
+   action, and that action leads the menu. The working tree commit icon has to read orange
+   (the gitPrime commit tone) rather than green, and a working Fetch entry has to
    sit directly under it carrying the TortoiseGit fetch arrow. */
 static BOOL test_log_worktree_context_menu(void) {
     LogWindowState state;
@@ -940,8 +940,8 @@ static BOOL test_log_worktree_context_menu(void) {
             ++orange_pixels;
         }
     }
-    if (!test_assert_true(green_pixels > 0 && green_pixels > orange_pixels * 4,
-                          L"Log working tree menu test: the commit icon is not the green TortoiseGit tone.")) {
+    if (!test_assert_true(orange_pixels > 0 && orange_pixels > green_pixels * 4,
+                          L"Log working tree menu test: the commit icon is not the orange gitPrime tone.")) {
         goto cleanup;
     }
 
